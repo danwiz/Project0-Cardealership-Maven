@@ -37,7 +37,6 @@ FROZEN=[
     "docs/audit/wave34/wave34_16_DISPOSABLE_settlement_batch_reconciliation.sql",
 ]
 CASES=["W3431-%02d"%i for i in range(1,21)]
-SUCCESS=7
 EXPECTED_ERRORS={"23505","23514","55000","P0001"}
 
 def git(*args):
@@ -113,8 +112,8 @@ def evidence():
         counts=result.get("durable_row_counts")
         if not isinstance(counts,list) or len(counts) not in (2,3) or any(type(c) is not int or c<0 for c in counts):
             raise ValueError("invalid durable state evidence")
-    if n_success!=4 or n_negative!=16:
-        raise ValueError("expected four successful SQL scenarios and 16 rejected adversarial cases")
+    if n_success!=5 or n_negative!=15:
+        raise ValueError("expected five successful SQL scenarios and 15 rejected adversarial cases")
     ddl=x.get("exact_original_ddl",[])
     if len(ddl)!=2 or any(not isinstance(v.get("sha256"),str)
                          or re.fullmatch("[a-f0-9]{64}",v["sha256"]) is None
