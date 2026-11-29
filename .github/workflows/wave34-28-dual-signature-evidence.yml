@@ -1,0 +1,76 @@
+name: W34.28 Offline Dual-signature Evidence Integrity (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-27-external-assurance-evidence-intake-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3428-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  source-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exactly five review-only additions and frozen inherited source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_28_gate.py static
+      - name: Retain contract and unassigned review action register
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3428-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_28_Signed_Evidence_Offline_Contract.md
+            docs/audit/wave34/Wave34_28_Independent_Operator_Action_Register.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  synthetic-dual-signature-integrity:
+    needs: source-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify Python and disposable OpenSSL availability
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          openssl version
+      - name: Run 27 test-only mock signatures, tamper and self-review negatives
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_28_dual_signature_verifier.py --self-test
+          python3 ci/wave34_28_gate.py evidence
+      - name: Preserve exact-head mock evidence on pass/fail
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3428-mock-integrity-${{ github.event.pull_request.head.sha }}
+          path: wave34-28-evidence/
+          if-no-files-found: warn
+          retention-days: 14
