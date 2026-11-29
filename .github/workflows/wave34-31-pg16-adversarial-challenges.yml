@@ -1,6 +1,9 @@
 name: W34.31 PG16 Frozen-DDL Adversarial Challenges (REVIEW ONLY NO-GO)
 
 on:
+  push:
+    branches:
+      - audit/wave34-31-pg16-adversarial-sql-challenges-20261129
   pull_request:
     types: [opened, synchronize, reopened]
     branches:
@@ -10,20 +13,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: w3431-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  group: w3431-${{ github.event.pull_request.number || 'branch-push' }}-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 jobs:
   exact-head-custody:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/audit/wave34-31-pg16-adversarial-sql-challenges-20261129') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify five additive review-only paths and frozen production/fixture sources
@@ -35,7 +38,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: w3431-source-custody-${{ github.event.pull_request.head.sha }}
+          name: w3431-source-custody-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
           path: |
             docs/audit/wave34/Wave34_31_Reviewer_Challenge_Rubric.md
             docs/audit/wave34/Wave34_31_Adversarial_Test_Gate_Register.md
@@ -61,12 +64,12 @@ jobs:
     env:
       CI: 'true'
       W34_DISPOSABLE_ONLY: 'true'
-      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
       PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Check isolated PostgreSQL 16 service and run 20 original-DDL SQL challenge scenarios
         shell: bash
@@ -78,7 +81,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: w3431-pg16-adversarial-${{ github.event.pull_request.head.sha }}
+          name: w3431-pg16-adversarial-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
           path: wave34-31-evidence/
           if-no-files-found: warn
           retention-days: 14
