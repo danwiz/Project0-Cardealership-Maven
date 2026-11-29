@@ -128,6 +128,7 @@ class Lab:
         self.storage=self.root/'receiver';self.storage.mkdir()
         self.sender_key,self.sender_public=prior.keygen(self.root/'primary-signer','sender')
         self.receiver_key,self.receiver_public=prior.keygen(self.storage,'receiver')
+        shutil.copyfile(self.receiver_key,self.storage/'receiver.private.pem')
         shutil.copyfile(self.sender_public,self.storage/'sender.pub.pem')
         ca_key,self.ca_crt=create_ca(self.root/'certs','trusted')
         _,self.rogue_ca=create_ca(self.root/'certs','rogue')
