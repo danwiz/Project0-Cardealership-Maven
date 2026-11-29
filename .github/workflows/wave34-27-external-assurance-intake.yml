@@ -1,0 +1,76 @@
+name: W34.27 External Assurance Evidence Intake (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-26-mtls-signed-ack-boundary-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3427-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  source-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact six-file additive scope and frozen historical sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_27_ci_gate.py static
+      - name: Preserve review-only handoff and all-NOT-RUN reference
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3427-source-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_27_External_Assurance_Handoff.md
+            docs/audit/wave34/Wave34_27_Independent_Review_Decision_Register.md
+            docs/audit/wave34/Wave34_27_External_Evidence_Reference.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  evidence-intake-negative-controls:
+    needs: source-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate the all-NOT-RUN reference without approving anything
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_27_external_evidence_preflight.py --validate docs/audit/wave34/Wave34_27_External_Evidence_Reference.json
+      - name: Execute 24 strictly bounded proof-intake tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_27_external_evidence_preflight.py --self-test
+          python3 ci/wave34_27_ci_gate.py evidence
+      - name: Preserve exact-head evidence even if validation fails
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3427-evidence-preflight-${{ github.event.pull_request.head.sha }}
+          path: wave34-27-evidence/
+          if-no-files-found: warn
+          retention-days: 14
