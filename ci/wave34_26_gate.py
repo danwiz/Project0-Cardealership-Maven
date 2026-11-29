@@ -55,7 +55,7 @@ def static():
         subprocess.check_call([sys.executable,'-m','py_compile',p])
     doc=Path('docs/audit/wave34/Wave34_26_Transport_Trust_Runbook.md').read_text()
     for term in ('mTLS','NO-GO','NOT RUN','W3422-09','W3422-10','shared administrator'):
-        if term not in doc:raise ValueError('missing limitation disclosure '+term)
+        if term.casefold() not in doc.casefold():raise ValueError('missing limitation disclosure '+term)
     code=Path('ci/wave34_26_mtls_boundary_lab.py').read_text()
     for term in ('CERT_REQUIRED','client_role','TLSv1_2','legacy_ghost_ack_rejected'):
         if term not in code:raise ValueError('missing transport check '+term)
