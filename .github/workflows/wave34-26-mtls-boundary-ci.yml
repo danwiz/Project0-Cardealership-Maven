@@ -1,0 +1,76 @@
+name: W34.26 Disposable mTLS + Signed Receiver (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-25-signed-receiver-ack-protocol-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3426-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  source-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify five additive paths and frozen signed ACK prototype
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_26_gate.py static
+      - name: Preserve independence / review registers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3426-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_26_Transport_Trust_Runbook.md
+            docs/audit/wave34/Wave34_26_Independent_Review_Matrix.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  mtls-contract:
+    needs: source-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check Python and OpenSSL version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          openssl version
+      - name: Run 14 TLS, authorization, signed ACK and replay assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_26_mtls_boundary_lab.py test
+          python3 ci/wave34_26_gate.py evidence
+      - name: Preserve exact-head JSON test result on success or failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3426-mtls-evidence-${{ github.event.pull_request.head.sha }}
+          path: wave34-26-evidence/
+          if-no-files-found: warn
+          retention-days: 14
