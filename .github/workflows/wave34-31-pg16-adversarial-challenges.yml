@@ -2,6 +2,7 @@ name: W34.31 PG16 Frozen-DDL Adversarial Challenges (REVIEW ONLY NO-GO)
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened]
     branches:
       - audit/wave34-30-replay-reproduction-jdk11-17-20261129
 
