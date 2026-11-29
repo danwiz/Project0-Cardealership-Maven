@@ -1,0 +1,75 @@
+name: W34.29 Assurance Dependency Graph + QA Handoff (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-28-offline-dual-attestation-readiness-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3429-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  exact-head-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact five-path scope and historical source custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_29_gate.py static
+      - name: Preserve human review and source DAG documentation
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3429-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_29_Assurance_Dependency_Graph.json
+            docs/audit/wave34/Wave34_29_Independent_QA_Review_Runbook.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  fail-closed-graph-and-readiness:
+    needs: exact-head-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compute snapshot-only critical path (NEVER real acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_29_assurance_graph.py --report
+      - name: Run 27 source-fenced release-bypass negatives and verify evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_29_assurance_graph.py --self-test
+          python3 ci/wave34_29_gate.py evidence
+      - name: Preserve exact-head graph evidence on pass or failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3429-assurance-graph-${{ github.event.pull_request.head.sha }}
+          path: wave34-29-evidence/
+          if-no-files-found: warn
+          retention-days: 14
