@@ -1,0 +1,72 @@
+{
+  "schema": "W3427-EXTERNAL-ASSURANCE-INTAKE-v1",
+  "bundle_id": "W3427-REFERENCE-NO-EVIDENCE",
+  "source_repository": "danwiz/Project0-Cardealership-Maven",
+  "baseline_commit": "77bb51c3a8c7c78ca3a7c86ac4f5eac0a25c6f7f",
+  "primary_admin_domain": "UNASSIGNED",
+  "implementer_identity": "UNASSIGNED",
+  "purpose": "REFERENCE_TEMPLATE_NOT_EXTERNAL_EVIDENCE",
+  "gates": [
+    {
+      "gate_id": "WIT-01",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "WIT-02",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "WIT-03",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "RCV-01",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "RCV-02",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "RCV-03",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "RCV-04",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "FIN-01",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "QA-51",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "QA-53",
+      "status": "NOT_RUN",
+      "artifact": null
+    },
+    {
+      "gate_id": "GOV-01",
+      "status": "NOT_RUN",
+      "artifact": null
+    }
+  ],
+  "claims": {
+    "independent_operation_verified": false,
+    "independent_review_complete": false,
+    "production_authorized": false
+  },
+  "release_disposition": "NO-GO"
+}
