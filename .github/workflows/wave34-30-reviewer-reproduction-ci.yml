@@ -1,0 +1,148 @@
+name: W34.30 PG16 Replay Reviewer Reproduction (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-29-assurance-dependency-graph-review-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3430-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  exact-head-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm five-file scope and source-frozen PG16 replay tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_30_gate.py static
+      - name: Preserve independent reviewer packet (no human signoff claimed)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3430-source-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_30_Independent_Replay_Reviewer_Packet.md
+            docs/audit/wave34/Wave34_30_Rebaseline_Release_Gate.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  frozen-jdk-postgresql16:
+    needs: exact-head-custody
+    name: Java ${{ matrix.java }} PG16 exact replay + 450 full + 151 SECURITY
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '17']
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dealership_ci_owner
+          POSTGRES_PASSWORD: ci-only-postgres-fixture
+          POSTGRES_DB: dealership_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dealership_ci_owner -d dealership_ci"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      W3430_JDK: ${{ matrix.java }}
+      DEALERSHIP_PG_TEST_URL: jdbc:postgresql://localhost:5432/dealership_ci
+      DEALERSHIP_PG_TEST_USER: dealership_ci_owner
+      DEALERSHIP_PG_TEST_PASSWORD: ci-only-postgres-fixture
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Ensure inherited logical WAL PG16 configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_container='${{ job.services.postgres.id }}'
+          docker exec "$pg_container" psql -U dealership_ci_owner -d dealership_ci -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET wal_level = 'logical'"
+          docker restart "$pg_container"
+          for attempt in {1..30}; do
+            docker exec "$pg_container" pg_isready -U dealership_ci_owner -d dealership_ci >/dev/null 2>&1 && break
+            sleep 1
+          done
+          test "$(docker exec "$pg_container" psql -U dealership_ci_owner -d dealership_ci -At -c 'SHOW wal_level')" = logical
+      - name: Four exact two-method replay invocations for QA-51 and QA-53
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="wave34-30-evidence/jdk${W3430_JDK}"
+          mkdir -p "$evidence"
+          for attempt in 1 2 3 4; do
+            rm -rf target/surefire-reports
+            mvn --batch-mode --no-transfer-progress \
+              '-Dtest=Wave34PostgresqlSettlementBatchApprovalTest#concurrentReplayIsIdempotentAndBankReferenceCannotBeReused,Wave34PostgresqlBalancedGlReconciliationTest#concurrentReplayCommitsOnlyOneBalancedEventAndApprovalCannotBeReused' test
+            num="$(printf '%02d' "$attempt")"
+            python3 ci/wave34_30_replay_roster.py capture targeted "$W3430_JDK" "$attempt" \
+              target/surefire-reports "$evidence/targeted-${num}.json"
+            mkdir -p "$evidence/targeted-${num}-xml"
+            cp target/surefire-reports/TEST-*.xml "$evidence/targeted-${num}-xml/"
+          done
+      - name: Re-run inherited full JUnit 450 methods / 126 classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="wave34-30-evidence/jdk${W3430_JDK}"
+          mvn --batch-mode --no-transfer-progress clean verify
+          python3 ci/stage28_check_surefire.py full 450 126 \
+            target/surefire-reports "$evidence/stage28-full-count.json"
+          python3 ci/wave34_30_replay_roster.py capture full "$W3430_JDK" 1 \
+            target/surefire-reports "$evidence/full.json"
+          mkdir -p "$evidence/full-xml"
+          cp target/surefire-reports/TEST-*.xml "$evidence/full-xml/"
+      - name: Re-run inherited SECURITY subset 151 methods / 64 classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="wave34-30-evidence/jdk${W3430_JDK}"
+          rm -rf target/surefire-reports
+          mvn --batch-mode --no-transfer-progress '-Dgroups=SECURITY | security' test
+          python3 ci/stage28_check_surefire.py security 151 64 \
+            target/surefire-reports "$evidence/stage28-security-count.json"
+          python3 ci/wave34_30_replay_roster.py capture security "$W3430_JDK" 1 \
+            target/surefire-reports "$evidence/security.json"
+          mkdir -p "$evidence/security-xml"
+          cp target/surefire-reports/TEST-*.xml "$evidence/security-xml/"
+          python3 ci/wave34_30_replay_roster.py summary "$W3430_JDK" "$evidence"
+          python3 ci/wave34_30_gate.py evidence "$W3430_JDK" "$evidence"
+      - name: Keep source-sha-bound raw reports, including partial failures
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3430-jdk${{ matrix.java }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            wave34-30-evidence/
+            target/surefire-reports/
+            target/wave34-22-evidence/
+          if-no-files-found: warn
+          retention-days: 14
