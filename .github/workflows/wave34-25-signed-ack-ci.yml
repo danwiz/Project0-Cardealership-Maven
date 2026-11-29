@@ -1,0 +1,76 @@
+name: W34.25 Signed Receiver ACK Contract (REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/wave34-24-independent-trust-negative-controls-20261122
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3425-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  exact-head-custody:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare five additions against frozen Wave34.24 parent
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_25_gate.py static
+      - name: Preserve unapproved operational gates
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3425-custody-${{ github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_25_Signed_Receiver_Contract_Runbook.md
+            docs/audit/wave34/Wave34_25_Independent_Approval_Matrix.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  signed-request-and-ack-contract:
+    needs: exact-head-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Confirm test-only dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          openssl version
+      - name: Run 14 signed-delivery and signed-ACK assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_25_signed_ack_lab.py test
+          python3 ci/wave34_25_gate.py evidence
+      - name: Preserve exact-head evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3425-signed-ack-${{ github.event.pull_request.head.sha }}
+          path: wave34-25-evidence/
+          if-no-files-found: warn
+          retention-days: 14
