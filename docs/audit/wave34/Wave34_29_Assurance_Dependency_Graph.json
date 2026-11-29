@@ -1,0 +1,180 @@
+{
+  "schema": "W3429-ASSURANCE-DEPENDENCY-SNAPSHOT-v1",
+  "source_repository": "danwiz/Project0-Cardealership-Maven",
+  "baseline_commit": "13a309c4dc1c7d5140ad78f6da800d9dbf773f10",
+  "as_of_date": "2026-11-29",
+  "scope": "REVIEW_ONLY_UNVERIFIED_SNAPSHOT",
+  "gates": [
+    {
+      "id": "WIT-01",
+      "required_role": "Independent witness operator",
+      "dependencies": [],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "WIT-02",
+      "required_role": "Independent KMS or HSM custodian",
+      "dependencies": [
+        "WIT-01"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "WIT-03",
+      "required_role": "External immutable evidence custodian",
+      "dependencies": [
+        "WIT-01",
+        "WIT-02"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "RCV-01",
+      "required_role": "Independent receiver identity administrator",
+      "dependencies": [],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "RCV-02",
+      "required_role": "Independent receiver operator and Controller",
+      "dependencies": [
+        "RCV-01",
+        "WIT-02"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "RCV-03",
+      "required_role": "External AppSec assessment operator",
+      "dependencies": [
+        "RCV-01",
+        "RCV-02"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "RCV-04",
+      "required_role": "Independent SRE and QA",
+      "dependencies": [
+        "RCV-02",
+        "RCV-03"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "FIN-01",
+      "required_role": "Financial Controller and provider",
+      "dependencies": [
+        "WIT-03",
+        "RCV-02",
+        "RCV-04"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    },
+    {
+      "id": "QA-51",
+      "required_role": "Independent QA and AppSec reviewers",
+      "dependencies": [],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/51"
+    },
+    {
+      "id": "QA-53",
+      "required_role": "Independent QA and AppSec reviewers",
+      "dependencies": [],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/53"
+    },
+    {
+      "id": "GOV-01",
+      "required_role": "Owner, Controller, DBA, AppSec, QA, SRE, Legal and release authority",
+      "dependencies": [
+        "WIT-01",
+        "WIT-02",
+        "WIT-03",
+        "RCV-01",
+        "RCV-02",
+        "RCV-03",
+        "RCV-04",
+        "FIN-01",
+        "QA-51",
+        "QA-53"
+      ],
+      "status": "NOT_RUN",
+      "owner_assigned": false,
+      "reviewer_assigned": false,
+      "evidence_received": false,
+      "independent_verification_done": false,
+      "external_evidence_url": null,
+      "tracking_url": "https://github.com/danwiz/Project0-Cardealership-Maven/issues/63"
+    }
+  ],
+  "release": {
+    "id": "REL-01",
+    "status": "BLOCKED",
+    "dependencies": [
+      "GOV-01"
+    ],
+    "authority_assigned": false,
+    "approval_received": false
+  },
+  "release_disposition": "NO-GO"
+}
