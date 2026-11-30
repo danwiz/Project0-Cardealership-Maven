@@ -1,0 +1,41 @@
+name: M02.06 Customer Scope Acceptance (REVIEW ONLY)
+on:
+  push:
+    branches: [audit/m02-06-owner-scope-regression]
+  pull_request:
+    branches: [audit/wave34-31-pg16-adversarial-sql-challenges-20261129]
+permissions:
+  contents: read
+jobs:
+  customer-scope:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '17']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Exact source head and targeted security acceptance
+        env:
+          EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          mvn --batch-mode --no-transfer-progress -Dtest=CustomerScopeAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=true test
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: m0206-customer-scope-jdk${{ matrix.java }}-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          path: target/surefire-reports/
+          if-no-files-found: error
+          retention-days: 14
