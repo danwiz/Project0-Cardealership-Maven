@@ -9,3 +9,6 @@ The configured in-memory composition now uses a per-username customer scope with
 
 ## M02.07.1 candidate
 Full baseline at 7a158214 returned 457 tests, one failure and one error on each JDK. Console characterization expectations are reconciled with explicit staff customer selection and the fail-closed snapshot notice, retaining role assertions. Four lifecycle tests and permanent in-memory account incarnation ID are added; IDs rotate only at creation, not credential/role changes. Scope keys are immutable repository-issued IDs; cached adapter calls check current owner identity. JDBC IDs remain null; database migration is not implemented. Direct mutable object references and concurrent authorization-to-mutation races remain open; no complete lifecycle/transaction acceptance is claimed. Expected full roster 461/127. Keep draft NO-GO.
+
+## M02.07.2 red-first purchase identity acceptance
+Prior head 3e8bd3fb passed 461/127 on both JDKs with PG16. Two additional synthetic tests specify retired-request denial without stock or ownership mutation, and active-buyer positive control. No production change in this red-first increment. Expected 463 methods / 127 classes; do not interpret an intentional red baseline as a release result.

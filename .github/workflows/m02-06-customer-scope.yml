@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           mvn --batch-mode --no-transfer-progress clean verify
-          python3 ci/stage28_check_surefire.py full 461 127 target/surefire-reports m0207-full-roster.json
+          python3 ci/stage28_check_surefire.py full 463 127 target/surefire-reports m0207-full-roster.json
       - name: Preserve full regression evidence even on failure
         if: always()
         uses: actions/upload-artifact@v6

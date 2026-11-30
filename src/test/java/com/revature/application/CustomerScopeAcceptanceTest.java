@@ -133,6 +133,42 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void retiredBuyerPendingRequestCannotBeApprovedForRecreatedUsername() {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Pending", 2023, 1800, 1);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        new RequestPurchaseCommand(domain, domain).execute(alice, 0);
+        assertTrue(accounts.removeByUsername(alice.getUsername()));
+        app.getContext().getCustomerLoginService().registerUser(alice.getUsername(), "ReplacementSyntheticPassword!");
+        User replacement = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "ReplacementSyntheticPassword!");
+        ReviewPurchaseRequestCommand review = new ReviewPurchaseRequestCommand(domain, domain, domain, app.getPurchaseApproval());
+        assertThrows(SecurityException.class, () -> review.approve(staff, 0, 12, false),
+                "LC-07: retired request must not create ownership for a replacement identity");
+        assertTrue(app.getInventory().purchaseRequests().get(0).isPending());
+        assertEquals(1, app.getInventory().listings().get(0).getStockQuantity());
+        assertTrue(queries.ownership(replacement).isEmpty());
+    }
+
+    @Test
+    void activeBuyerRequestCreatesMatchingContractAndOwnership() {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Pending", 2023, 1800, 1);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        new RequestPurchaseCommand(domain, domain).execute(alice, 0);
+        ReviewPurchaseRequestCommand review = new ReviewPurchaseRequestCommand(domain, domain, domain, app.getPurchaseApproval());
+        assertEquals(1800, review.approve(staff, 0, 12, false));
+        assertEquals(0, app.getInventory().listings().get(0).getStockQuantity());
+        var accepted = app.getInventory().purchaseRequests().get(0);
+        assertEquals(com.revature.cardealer.PurchaseRequestStatus.ACCEPTED, accepted.getStatus());
+        assertTrue(app.ownershipFor(alice.getUsername()).findAll().stream().anyMatch(v ->
+                v.getContractId().equals(accepted.getContractId())));
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),
