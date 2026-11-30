@@ -308,6 +308,129 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void exactKeyedReplayReturnsOriginalReceiptWithoutSecondPosting() {
+        var command = new RecordPaymentCommand(app);
+        var first = command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-request-1");
+        var replay = new RecordPaymentCommand(app).executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-request-1");
+        assertEquals(first.getTransactionId(), replay.getTransactionId());
+        assertEquals(first.getRecordedAt(), replay.getRecordedAt());
+        assertEquals(100, queries.ownership(alice).get(0).getAmountPaid());
+        assertEquals(1, queries.payments(alice).getTransactions().size());
+    }
+
+    @Test
+    void keyedReplayRejectsChangedAmountAndOwnership() {
+        var command = new RecordPaymentCommand(app);
+        command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-request-2");
+        app.ownershipFor(alice.getUsername()).add(new Car("Other", "Fixture", 2020), 900, 9);
+        long secondId = queries.ownership(alice).get(1).getOwnershipId();
+        assertThrows(IllegalArgumentException.class, () -> command.executeIdempotent(alice, alice.getUsername(), ownershipId, 101, "fixture-request-2"));
+        assertThrows(IllegalArgumentException.class, () -> command.executeIdempotent(alice, alice.getUsername(), secondId, 100, "fixture-request-2"));
+        assertEquals(100, queries.payments(alice).getTotalPaid());
+        assertEquals(1, queries.payments(alice).getTransactions().size());
+        assertEquals(0, queries.ownership(alice).get(1).getAmountPaid());
+    }
+
+    @Test
+    void failedKeyedPaymentDoesNotConsumeRequestIdentity() {
+        var command = new RecordPaymentCommand(app);
+        assertThrows(IllegalArgumentException.class, () -> command.executeIdempotent(alice, alice.getUsername(), ownershipId, 1300, "fixture-retry"));
+        assertTrue(queries.payments(alice).getTransactions().isEmpty());
+        command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-retry");
+        assertEquals(100, queries.payments(alice).getTotalPaid());
+        assertEquals(1, queries.payments(alice).getTransactions().size());
+    }
+
+    @Test
+    void sameRequestIdentityIsIndependentAcrossOwnerIncarnations() {
+        app.ownershipFor(bob.getUsername()).add(new Car("Fixture", "B", 2021), 900, 9);
+        long bobId = queries.ownership(bob).get(0).getOwnershipId();
+        var command = new RecordPaymentCommand(app);
+        var first = command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-shared");
+        var second = command.executeIdempotent(bob, bob.getUsername(), bobId, 100, "fixture-shared");
+        assertNotEquals(first.getTransactionId(), second.getTransactionId());
+        assertEquals(100, queries.payments(alice).getTotalPaid());
+        assertEquals(100, queries.payments(bob).getTotalPaid());
+    }
+
+    @Test
+    void concurrentExactReplayPostsOnce() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var ready = new java.util.concurrent.CountDownLatch(4);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            java.util.List<java.util.concurrent.Future<String>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) results.add(pool.submit(() -> {
+                ready.countDown();
+                if (!go.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("start timeout");
+                return new RecordPaymentCommand(app).executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-concurrent").getTransactionId();
+            }));
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            go.countDown();
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (var result : results) ids.add(result.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(1, ids.size());
+            assertEquals(1, queries.payments(alice).getTransactions().size());
+            assertEquals(100, queries.payments(alice).getTotalPaid());
+            assertEquals(100, queries.ownership(alice).get(0).getAmountPaid());
+        } finally { go.countDown(); pool.shutdownNow(); }
+    }
+
+    @Test
+    void retiredActorCannotReplayOriginalReceipt() {
+        var command = new RecordPaymentCommand(app);
+        command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-retired");
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        assertTrue(accounts.removeByUsername(alice.getUsername()));
+        app.getContext().getCustomerLoginService().registerUser(alice.getUsername(), "ReplacementSyntheticPassword!");
+        User replacement = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "ReplacementSyntheticPassword!");
+        assertThrows(SecurityException.class, () -> command.executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "fixture-retired"));
+        assertThrows(IllegalArgumentException.class, () -> command.executeIdempotent(replacement, replacement.getUsername(), ownershipId, 100, "fixture-retired"));
+        assertTrue(queries.payments(replacement).getTransactions().isEmpty());
+    }
+
+    @Test
+    void unsupportedBackendCannotSilentlyDebitThroughUnkeyedFallback() {
+        PaymentProcessor unsupported = (customer, id, amount) -> { throw new AssertionError("unkeyed debit invoked"); };
+        assertThrows(UnsupportedOperationException.class, () -> unsupported.recordIdempotent("fixture", 1, 100, "fixture-key"));
+        assertThrows(IllegalArgumentException.class, () -> new RecordPaymentCommand(app)
+                .executeIdempotent(alice, alice.getUsername(), ownershipId, 100, "invalid key"));
+        assertTrue(queries.payments(alice).getTransactions().isEmpty());
+    }
+
+    @Test
+    void competingPurchaseApprovalsHaveOneWinnerForLastStock() throws Exception {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Last", 2023, 1800, 1);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        new RequestPurchaseCommand(domain, domain).execute(alice, 0);
+        new RequestPurchaseCommand(domain, domain).execute(bob, 0);
+        var review = new ReviewPurchaseRequestCommand(domain, domain, domain, app.getPurchaseApproval());
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        try {
+            java.util.function.IntFunction<java.util.concurrent.Callable<Boolean>> contender = request -> () -> {
+                ready.countDown();
+                if (!go.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("start timeout");
+                try { review.approve(staff, request, 12, false); return true; }
+                catch (IllegalStateException expected) { return false; }
+            };
+            var first = pool.submit(contender.apply(0));
+            var second = pool.submit(contender.apply(1));
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            go.countDown();
+            assertNotEquals(first.get(10, java.util.concurrent.TimeUnit.SECONDS), second.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, app.getInventory().listings().get(0).getStockQuantity());
+            assertEquals(1L, app.getInventory().purchaseRequests().stream()
+                    .filter(r -> r.getStatus() == com.revature.cardealer.PurchaseRequestStatus.ACCEPTED).count());
+            assertEquals(2, queries.ownership(alice).size() + queries.ownership(bob).size());
+        } finally { go.countDown(); pool.shutdownNow(); }
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

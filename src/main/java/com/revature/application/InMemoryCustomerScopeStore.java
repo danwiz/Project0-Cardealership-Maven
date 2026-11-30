@@ -64,6 +64,19 @@ final class InMemoryCustomerScopeStore {
                 copyCar(vehicle.getVehicle()), plan);
     }
 
+    private static final int MAX_REPLAY_CLAIMS_PER_OWNER = 10_000;
+
+    private static final class ReplayClaim {
+        final long ownershipId;
+        final int amount;
+        final PaymentTransaction receipt;
+        ReplayClaim(long ownershipId, int amount, PaymentTransaction receipt) {
+            this.ownershipId = ownershipId;
+            this.amount = amount;
+            this.receipt = receipt;
+        }
+    }
+
     private final class Scope {
         private final String username;
         private final String accountId;
@@ -77,6 +90,7 @@ final class InMemoryCustomerScopeStore {
         }
         private final List<OwnedVehicle> vehicles = new ArrayList<>();
         private Payments ledger = Payments.withUniqueTransactionIds();
+        private final Map<String, ReplayClaim> replayClaims = new HashMap<>();
         private final PaymentTransactionRepository payments = new PaymentTransactionRepository() {
             @Override public List<PaymentTransaction> findAll() {
                 synchronized (accounts) {
@@ -129,10 +143,35 @@ final class InMemoryCustomerScopeStore {
         Scope(String username, String accountId) {
             this.username = username;
             this.accountId = accountId;
-            processor = (customer, id, amount) -> {
-                synchronized (accounts) {
+            processor = new PaymentProcessor() {
+                @Override public PaymentTransaction record(String customer, long id, int amount) {
+                    return recordScoped(customer, id, amount, null);
+                }
+                @Override public PaymentTransaction recordIdempotent(String customer, long id, int amount, String requestId) {
+                    if (requestId == null || !requestId.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")) {
+                        throw new IllegalArgumentException("invalid payment request identity");
+                    }
+                    return recordScoped(customer, id, amount, requestId);
+                }
+            };
+        }
+
+        private PaymentTransaction recordScoped(String customer, long id, int amount, String requestId) {
+            synchronized (accounts) {
                     requireCurrentOwner();
                     if (!this.username.equals(customer)) throw new SecurityException("customer scope mismatch");
+                    if (requestId != null) {
+                        ReplayClaim existing = replayClaims.get(requestId);
+                        if (existing != null) {
+                            if (existing.ownershipId != id || existing.amount != amount) {
+                                throw new IllegalArgumentException("payment request identity conflicts with committed payload");
+                            }
+                            return existing.receipt;
+                        }
+                        if (replayClaims.size() >= MAX_REPLAY_CLAIMS_PER_OWNER) {
+                            throw new IllegalStateException("payment replay capacity reached; no claim eviction");
+                        }
+                    }
                     int index = -1;
                     for (int i = 0; i < vehicles.size(); i++) {
                         if (vehicles.get(i).getOwnershipId() == id) { index = i; break; }
@@ -145,11 +184,13 @@ final class InMemoryCustomerScopeStore {
                     stagedLedger.makePayment(customer, id, stagedVehicle.getContractId().orElse(null), amount);
                     List<PaymentTransaction> entries = stagedLedger.getTransactions();
                     PaymentTransaction result = entries.get(entries.size() - 1);
+                    // All normal validation and allocation complete before publishing the state.
+                    // Under this monitor no observer can see a claim without its associated posting.
+                    if (requestId != null) replayClaims.put(requestId, new ReplayClaim(id, amount, result));
                     vehicles.set(index, stagedVehicle);
                     ledger = stagedLedger;
                     return result;
-                }
-            };
+            }
         }
     }
 }
