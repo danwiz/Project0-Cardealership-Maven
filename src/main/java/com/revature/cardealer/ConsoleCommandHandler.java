@@ -150,7 +150,7 @@ public final class ConsoleCommandHandler {
         if ("1".equals(option)) handleInventoryCommand(account);
         else if ("2".equals(option)) handlePurchaseReview(account);
         else if ("3".equals(option)) {
-            if (jdbcMode) {
+            if (recordPayment != null) {
                 io.writeLine("Enter customer username:");
                 try { renderer.payments(queries.payments(account, io.readLine())); }
                 catch (IllegalArgumentException exception) { io.writeLine("Unknown customer"); }
@@ -207,6 +207,10 @@ public final class ConsoleCommandHandler {
             io.writeLine("JDBC persistence is active; state is committed transactionally by each command.");
             return;
         }
+        if (!context.isLegacySnapshotEnabled()) {
+            io.writeLine("Legacy snapshot disabled: scoped in-memory state is ephemeral.");
+            return;
+        }
         io.writeLine("You are now an Admin\n [1] Serialize and Save Data\n [2] Deserialize and Load Data");
         String input = io.readLine();
         if ("1".equals(input)) saveData(account);
@@ -220,6 +224,7 @@ public final class ConsoleCommandHandler {
     public LoadResult loadData(User actor) {
         context.getAuthorizationService().requireAuthorized(actor, Permission.MANAGE_PERSISTENCE);
         if (jdbcMode) return LoadResult.invalidContent("file loading is disabled while JDBC persistence is active");
+        if (!context.isLegacySnapshotEnabled()) return LoadResult.invalidContent("legacy snapshot cannot represent scoped customer state");
         LoadResult result = loadState.execute(actor, STATE_FILE);
         if (result.isSuccess()) io.writeLine("Application state loaded and activated.");
         else if (result.getStatus() == LoadResult.Status.INVALID_CONTENT) io.writeLine("Load rejected [INVALID_CONTENT]: " + result.getMessage());
@@ -234,6 +239,7 @@ public final class ConsoleCommandHandler {
     public SaveResult saveData(User actor) {
         context.getAuthorizationService().requireAuthorized(actor, Permission.MANAGE_PERSISTENCE);
         if (jdbcMode) return SaveResult.invalidInput("file saving is disabled while JDBC persistence is active");
+        if (!context.isLegacySnapshotEnabled()) return SaveResult.invalidInput("legacy snapshot cannot represent scoped customer state");
         SaveResult result = saveState.execute(actor, STATE_FILE);
         io.writeLine(result.isSuccess() ? "Application state saved."
                 : "Save failed [" + result.getStatus() + "]: " + result.getMessage());

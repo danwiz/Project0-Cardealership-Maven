@@ -53,6 +53,35 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void distinctOwnersHaveDistinctIdsAndBalances() {
+        app.ownershipFor(bob.getUsername()).add(new Car("Fixture", "B", 2021), 900, 9);
+        long bobId = queries.ownership(bob).get(0).getOwnershipId();
+        assertNotEquals(ownershipId, bobId);
+        new RecordPaymentCommand(app).execute(bob, bob.getUsername(), bobId, 100);
+        assertEquals(1200, queries.payments(alice).getBalance());
+        assertEquals(800, queries.payments(bob).getBalance());
+        assertEquals(0, queries.ownership(alice).get(0).getAmountPaid());
+    }
+
+    @Test
+    void staffReportsRequireExplicitCustomerScope() {
+        com.revature.support.TestAccounts.seed(com.revature.support.TestAccounts.trustedRepository(app),
+                AccountRole.EMPLOYEE, "fixture-staff", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE,
+                "fixture-staff", "SyntheticStaffPassword!");
+        new RecordPaymentCommand(app).execute(alice, alice.getUsername(), ownershipId, 100);
+        assertThrows(IllegalArgumentException.class, () -> queries.payments(staff));
+        assertEquals(1100, queries.payments(staff, alice.getUsername()).getBalance());
+        assertEquals(0, queries.payments(staff, bob.getUsername()).getBalance());
+    }
+
+    @Test
+    void legacySnapshotCannotSilentlyOmitScopedState() {
+        assertFalse(app.getContext().isLegacySnapshotEnabled());
+        assertThrows(SecurityException.class, () -> app.getContext().snapshotSource());
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

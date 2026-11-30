@@ -21,6 +21,7 @@ public final class DealershipApplicationContext {
 
     private UserAccountRepository accountRepository;
     private final boolean restrictedAdministration;
+    private boolean legacySnapshotsEnabled = true;
     private UserAccountRepository publicAccountView;
     private UserLoginService userLoginService;
     private CustomerLoginService customerLoginService;
@@ -69,7 +70,19 @@ public final class DealershipApplicationContext {
         this.payments = new Payments();
     }
 
+    /** One-way fence: old snapshots have no customer ownership scope. */
+    public void disableLegacySnapshots() { legacySnapshotsEnabled = false; }
+
+    public boolean isLegacySnapshotEnabled() { return legacySnapshotsEnabled; }
+
+    private void requireLegacySnapshotEnabled() {
+        if (!legacySnapshotsEnabled) {
+            throw new SecurityException("legacy snapshot cannot represent scoped customer state");
+        }
+    }
+
     public void replaceRuntime(RehydratedApplicationState replacement) {
+        requireLegacySnapshotEnabled();
         Objects.requireNonNull(replacement, "replacement");
         if (restrictedAdministration) {
             throw new SecurityException("runtime snapshot replacement requires a separately authorized operator");
@@ -87,6 +100,7 @@ public final class DealershipApplicationContext {
     }
 
     public Data snapshotSource() {
+        requireLegacySnapshotEnabled();
         return new Data(customerLoginService, employeeLoginService, latestEmployee,
                 latestCustomer, inventory, payments);
     }
@@ -119,6 +133,7 @@ public final class DealershipApplicationContext {
     }
 
     private void requireSnapshotAuthority(User actor, String filename) {
+        requireLegacySnapshotEnabled();
         if (!authorizationService.enforcesVerifiedSessions()) {
             throw new SecurityException("verified sessions required for snapshot IO");
         }

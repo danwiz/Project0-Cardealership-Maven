@@ -83,9 +83,7 @@ public final class DealershipQueryService {
 
     public PaymentReportView payments(User actor) {
         if (actor == null) throw new IllegalArgumentException("account must not be null");
-        boolean sharedInMemoryLedger = application == null
-                || application.getConfiguration().getMode() == InfrastructureConfiguration.Mode.IN_MEMORY;
-        if (actor.getRole() != AccountRole.CUSTOMER && !sharedInMemoryLedger) {
+        if (actor.getRole() != AccountRole.CUSTOMER && application != null) {
             throw new IllegalArgumentException("customer username is required for staff payment reports");
         }
         return payments(actor, actor.getUsername());
