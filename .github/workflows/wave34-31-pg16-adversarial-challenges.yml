@@ -1,0 +1,88 @@
+name: W34.31 PG16 Frozen-DDL Adversarial Challenges (REVIEW ONLY NO-GO)
+
+on:
+  push:
+    branches:
+      - audit/wave34-31-pg16-adversarial-sql-challenges-20261129
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - audit/wave34-30-replay-reproduction-jdk11-17-20261129
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w3431-${{ github.event.pull_request.number || 'branch-push' }}-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  exact-head-custody:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/audit/wave34-31-pg16-adversarial-sql-challenges-20261129') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify five additive review-only paths and frozen production/fixture sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_31_gate.py static
+      - name: Retain independent reviewer challenge and all-NO-GO registers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3431-source-custody-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          path: |
+            docs/audit/wave34/Wave34_31_Reviewer_Challenge_Rubric.md
+            docs/audit/wave34/Wave34_31_Adversarial_Test_Gate_Register.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  pg16-negative-controls:
+    needs: exact-head-custody
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dealership_ci_owner
+          POSTGRES_PASSWORD: ci-only-postgres-fixture
+          POSTGRES_DB: dealership_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dealership_ci_owner -d dealership_ci"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check isolated PostgreSQL 16 service and run 20 original-DDL SQL challenge scenarios
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/wave34_31_pg16_challenges.py
+          python3 ci/wave34_31_gate.py evidence
+      - name: Retain source-fenced test results (including partial evidence on failure)
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: w3431-pg16-adversarial-${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+          path: wave34-31-evidence/
+          if-no-files-found: warn
+          retention-days: 14
