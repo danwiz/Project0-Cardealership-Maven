@@ -215,6 +215,67 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void transactionIdsAreUniqueAcrossCustomerScopes() {
+        app.ownershipFor(bob.getUsername()).add(new Car("Fixture", "B", 2021), 900, 9);
+        long bobId = queries.ownership(bob).get(0).getOwnershipId();
+        var command = new RecordPaymentCommand(app);
+        var first = command.execute(alice, alice.getUsername(), ownershipId, 100);
+        var second = command.execute(bob, bob.getUsername(), bobId, 100);
+        assertNotEquals(first.getTransactionId(), second.getTransactionId());
+        assertEquals(first.getTransactionId(), queries.payments(alice).getTransactions().get(0).getTransactionId());
+    }
+
+    @Test
+    void ownershipReadCannotMutateAuthoritativePlanOrCar() {
+        var exposed = app.ownershipFor(alice.getUsername()).findById(ownershipId).orElseThrow();
+        exposed.getPaymentPlan().recordPayment(100);
+        exposed.getVehicle().setCarMake("Changed detached value");
+        var current = queries.ownership(alice).get(0);
+        assertAll(() -> assertEquals(0, current.getAmountPaid()),
+                () -> assertEquals("Fixture", current.getMake()),
+                () -> assertEquals(1200, queries.payments(alice).getBalance()));
+    }
+
+    @Test
+    void ledgerReadCannotCreateAuthoritativePayment() {
+        var exposed = app.paymentsFor(alice.getUsername()).ledger();
+        exposed.makePayment(alice.getUsername(), ownershipId, 100);
+        assertTrue(queries.payments(alice).getTransactions().isEmpty());
+        assertEquals(1200, queries.payments(alice).getBalance());
+        assertEquals(0, queries.ownership(alice).get(0).getAmountPaid());
+    }
+
+    @Test
+    void competingPaymentsCannotOverpayOrSplitLedgerAndPlan() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var go = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<Boolean> contender = () -> {
+            ready.countDown();
+            if (!go.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("start timeout");
+            try {
+                new RecordPaymentCommand(app).execute(alice, alice.getUsername(), ownershipId, 700);
+                return true;
+            } catch (IllegalArgumentException expected) { return false; }
+        };
+        try {
+            var first = pool.submit(contender);
+            var second = pool.submit(contender);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            go.countDown();
+            assertNotEquals(first.get(10, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(700, queries.ownership(alice).get(0).getAmountPaid());
+            assertEquals(700, queries.payments(alice).getTotalPaid());
+            assertEquals(500, queries.payments(alice).getBalance());
+            assertEquals(1, queries.payments(alice).getTransactions().size());
+        } finally {
+            go.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

@@ -15,3 +15,6 @@ Prior head 3e8bd3fb passed 461/127 on both JDKs with PG16. Two additional synthe
 
 ## M02.07.2 bounded purchase identity candidate
 Configured in-memory requests carry repository-issued account IDs. Approval checks the current reviewer and original customer incarnation under the account monitor, then validates the inventory transition and creates ownership before consuming stock while holding the Offer monitor. The scoped store shares that account monitor. Unbound legacy requests fail closed; scoped direct inventory acceptance is denied; contract queries reject retired identities. Tests retain the two red-first cases and add unbound request, ownership arithmetic rejection without stock change, and retired contract read denial. Expected 466 methods/127 classes. No JDBC schema change, durable transactions, complete concurrent mutation proof, or snapshot activation. Legacy direct context/object access remains outside this bounded fix. Keep draft NO-GO.
+
+## M02.07.3 red-first payment integrity
+Previous head 78674c52 passed 466 methods / 127 classes on both JDKs with PG16. Four synthetic tests specify distinct transaction IDs across customer ledgers, detached ownership and ledger read models, and a bounded two-thread competing-payment invariant. Test-only increment; expected 470 methods / 127 classes. Preserve red evidence; do not merge.
