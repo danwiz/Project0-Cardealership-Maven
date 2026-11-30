@@ -65,13 +65,14 @@ jobs:
       CI: 'true'
       W34_DISPOSABLE_ONLY: 'true'
       EXPECTED_HEAD: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
-      PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Check isolated PostgreSQL 16 service and run 20 original-DDL SQL challenge scenarios
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           set -euo pipefail
