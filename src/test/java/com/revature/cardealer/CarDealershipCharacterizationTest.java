@@ -73,9 +73,12 @@ class CarDealershipCharacterizationTest {
         com.revature.support.TestAccounts.seed(
                 com.revature.support.TestAccounts.trustedRepository(CarDealership.getApplicationContext()),
                 AccountRole.EMPLOYEE, username, "secret");
-        replaceScanner(username + "\nsecret\n3\n");
+        String customer = uniqueUsername("report-customer");
+        CarDealership.getApplicationContext().getCustomerLoginService().registerUser(customer, "secret");
+        replaceScanner(username + "\nsecret\n3\n" + customer + "\n");
         invokePerformUserAction("3");
         assertTrue(output.toString(StandardCharsets.UTF_8).contains("Employee View"));
+        assertTrue(output.toString(StandardCharsets.UTF_8).contains("Enter customer username:"));
         assertEquals(username, CarDealership.getCurrentAccount().getUsername());
         assertEquals(AccountRole.EMPLOYEE, CarDealership.getCurrentAccount().getRole());
     }
@@ -91,7 +94,9 @@ class CarDealershipCharacterizationTest {
                 AccountRole.ADMINISTRATOR, username, "secret");
         replaceScanner(username + "\nsecret\n9\n");
         invokePerformUserAction("5");
-        assertTrue(output.toString(StandardCharsets.UTF_8).contains("You are now an Admin"));
+        String rendered = output.toString(StandardCharsets.UTF_8);
+        assertTrue(rendered.contains("Legacy snapshot disabled: scoped in-memory state is ephemeral."));
+        assertFalse(rendered.contains("Serialize and Save Data"));
         assertEquals(AccountRole.ADMINISTRATOR, CarDealership.getCurrentAccount().getRole());
     }
 

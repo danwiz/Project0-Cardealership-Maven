@@ -82,6 +82,57 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void recreatedUsernameCannotInheritRetiredOwnership() {
+        var repository = com.revature.support.TestAccounts.trustedRepository(app);
+        String originalId = alice.getAccountId();
+        new RecordPaymentCommand(app).execute(alice, alice.getUsername(), ownershipId, 100);
+        assertTrue(repository.removeByUsername(alice.getUsername()));
+        app.getContext().getCustomerLoginService().registerUser(alice.getUsername(), "NewSyntheticPassword!");
+        User replacement = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "NewSyntheticPassword!");
+        assertNotEquals(originalId, replacement.getAccountId());
+        assertTrue(queries.ownership(replacement).isEmpty());
+        assertTrue(queries.payments(replacement).getTransactions().isEmpty());
+        assertEquals(0, queries.payments(replacement).getBalance());
+        assertThrows(SecurityException.class, () -> queries.ownership(alice));
+    }
+
+    @Test
+    void credentialRotationRetainsOwnershipButRevokesOldSession() {
+        var repository = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.rotateCredential(repository, alice.getUsername(), "RotatedSyntheticPassword!");
+        assertThrows(SecurityException.class, () -> queries.ownership(alice));
+        User fresh = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "RotatedSyntheticPassword!");
+        assertEquals(alice.getAccountId(), fresh.getAccountId());
+        assertNotEquals(alice.getSessionRevision(), fresh.getSessionRevision());
+        assertEquals(ownershipId, queries.ownership(fresh).get(0).getOwnershipId());
+    }
+
+    @Test
+    void roleChangeAndRestorationPreserveIdentityNotSession() {
+        var repository = com.revature.support.TestAccounts.trustedRepository(app);
+        assertTrue(repository.updateRoleIfCurrent(alice.getUsername(), AccountRole.CUSTOMER, AccountRole.EMPLOYEE));
+        assertThrows(SecurityException.class, () -> queries.ownership(alice));
+        assertTrue(repository.updateRoleIfCurrent(alice.getUsername(), AccountRole.EMPLOYEE, AccountRole.CUSTOMER));
+        User fresh = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "SyntheticPassword1!");
+        assertEquals(alice.getAccountId(), fresh.getAccountId());
+        assertEquals(ownershipId, queries.ownership(fresh).get(0).getOwnershipId());
+        assertThrows(SecurityException.class, () -> queries.ownership(alice));
+    }
+
+    @Test
+    void cachedAdaptersRejectRetiredOwner() {
+        var ownership = app.ownershipFor(alice.getUsername());
+        var payments = app.paymentsFor(alice.getUsername());
+        var processor = app.paymentProcessorFor(alice.getUsername());
+        var repository = com.revature.support.TestAccounts.trustedRepository(app);
+        assertTrue(repository.removeByUsername(alice.getUsername()));
+        app.getContext().getCustomerLoginService().registerUser(alice.getUsername(), "ReplacementSyntheticPassword!");
+        assertThrows(SecurityException.class, ownership::findAll);
+        assertThrows(SecurityException.class, payments::findAll);
+        assertThrows(SecurityException.class, () -> processor.record(alice.getUsername(), ownershipId, 100));
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

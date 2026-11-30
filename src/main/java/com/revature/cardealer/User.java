@@ -11,6 +11,8 @@ public class User implements Serializable {
     private AccountRole role = AccountRole.CUSTOMER;
     // Opaque server-issued generation; never treat a caller-supplied value as authentication.
     private String sessionRevision;
+    // Permanent in-memory account incarnation; assigned only by authoritative storage.
+    private String accountId;
 
     public String getUsername() {
         return this.username;
@@ -35,6 +37,9 @@ public class User implements Serializable {
     public void setRole(AccountRole role) {
         this.role = role;
     }
+
+    public String getAccountId() { return accountId; }
+    public void setAccountId(String accountId) { this.accountId = accountId; }
 
     public String getSessionRevision() { return sessionRevision; }
 

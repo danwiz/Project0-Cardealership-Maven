@@ -64,6 +64,7 @@ public final class ReadOnlyUserAccountRepository implements UserAccountRepositor
         User result = new User();
         result.setUsername(sourceAccount.getUsername());
         result.setRole(sourceAccount.getRole());
+        result.setAccountId(sourceAccount.getAccountId());
         // Encoded credentials belong only to the internal identity services.
         return result;
     }
