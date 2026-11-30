@@ -37,11 +37,13 @@ public final class DealershipCompositionRoot {
     private static ConfiguredDealershipApplication createInMemory(InfrastructureConfiguration configuration) {
         UserAccountRepository accounts = new InMemoryUserAccountRepository();
         DealershipApplicationContext context = newContext(accounts, accounts);
-        InventoryRepository inventory = new OfferInventoryRepository(context.getInventory());
+        InventoryRepository inventory = new OfferInventoryRepository(context.getInventory(), accounts);
         context.disableLegacySnapshots();
-        InMemoryCustomerScopeStore scoped = new InMemoryCustomerScopeStore(context);
+        InMemoryCustomerScopeStore scoped = new InMemoryCustomerScopeStore(context, accounts);
         return new ConfiguredDealershipApplication(configuration, context, accounts, inventory,
-                scoped::ownership, scoped::payments, scoped::processor, null);
+                scoped::ownership, scoped::payments, scoped::processor,
+                new InMemoryPurchaseApprovalService(accounts, context.getAuthorizationService(),
+                        context.getInventory(), scoped));
     }
 
     private static ConfiguredDealershipApplication createJdbc(InfrastructureConfiguration configuration) {

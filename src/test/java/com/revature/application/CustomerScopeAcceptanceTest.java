@@ -169,6 +169,52 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void unboundLegacyRequestCannotBeApprovedInScopedRuntime() {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Legacy", 2023, 1800, 1);
+        app.getContext().getInventory().setpOffer(alice.getUsername(), 0);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        assertThrows(SecurityException.class, () -> new ReviewPurchaseRequestCommand(domain, domain, domain)
+                .approve(staff, 0, 12, false));
+        assertTrue(app.getInventory().purchaseRequests().get(0).isPending());
+        assertEquals(1, app.getInventory().listings().get(0).getStockQuantity());
+    }
+
+    @Test
+    void ownershipOverflowDoesNotConsumePendingRequestOrStock() {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Overflow", 2023, Integer.MAX_VALUE, 1);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        new RequestPurchaseCommand(domain, domain).execute(alice, 0);
+        assertThrows(ArithmeticException.class, () -> new ReviewPurchaseRequestCommand(domain, domain, domain)
+                .approve(staff, 0, 12, false));
+        assertTrue(app.getInventory().purchaseRequests().get(0).isPending());
+        assertEquals(1, app.getInventory().listings().get(0).getStockQuantity());
+        assertEquals(1, queries.ownership(alice).size());
+        assertEquals(1200, queries.payments(alice).getBalance());
+    }
+
+    @Test
+    void replacementCannotReadRetiredAcquisitionContract() {
+        var accounts = com.revature.support.TestAccounts.trustedRepository(app);
+        com.revature.support.TestAccounts.seed(accounts, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        User staff = AuthenticatedAccounts.login(app, AccountRole.EMPLOYEE, "fixture-reviewer", "SyntheticStaffPassword!");
+        app.getInventory().addListing("Fixture", "Contract", 2023, 1800, 1);
+        ConfiguredDomainAdapter domain = new ConfiguredDomainAdapter(app);
+        new RequestPurchaseCommand(domain, domain).execute(alice, 0);
+        new ReviewPurchaseRequestCommand(domain, domain, domain).approve(staff, 0, 12, false);
+        assertEquals(alice.getUsername(), new AcquisitionLifecycleQueryService(app).find(alice, "ACQ-000000").getCustomerName());
+        assertTrue(accounts.removeByUsername(alice.getUsername()));
+        app.getContext().getCustomerLoginService().registerUser(alice.getUsername(), "ReplacementSyntheticPassword!");
+        User replacement = AuthenticatedAccounts.login(app, AccountRole.CUSTOMER, alice.getUsername(), "ReplacementSyntheticPassword!");
+        assertThrows(SecurityException.class, () -> new AcquisitionLifecycleQueryService(app).find(replacement, "ACQ-000000"));
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

@@ -39,6 +39,15 @@ public final class AcquisitionLifecycleQueryService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("unknown acquisition contract: " + contract));
         authorize(actor, request.getCustomerName());
+        if (application.getConfiguration().getMode() == InfrastructureConfiguration.Mode.IN_MEMORY) {
+            String ownerId = request.getCustomerAccountId()
+                    .orElseThrow(() -> new SecurityException("unbound historical contract"));
+            if (application.getAccounts().findByUsername(request.getCustomerName())
+                    .filter(u -> u.getRole() == AccountRole.CUSTOMER && ownerId.equals(u.getAccountId())).isEmpty()
+                    || (actor.getRole() == AccountRole.CUSTOMER && !ownerId.equals(actor.getAccountId()))) {
+                throw new SecurityException("retired or mismatched contract identity");
+            }
+        }
 
         OwnedVehicle ownership = application.ownershipFor(request.getCustomerName()).findAll().stream()
                 .filter(candidate -> candidate.getContractId().map(contract::equals).orElse(false))

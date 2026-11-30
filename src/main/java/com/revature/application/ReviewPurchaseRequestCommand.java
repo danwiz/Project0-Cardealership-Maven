@@ -30,7 +30,9 @@ public final class ReviewPurchaseRequestCommand {
         this.authorization = Objects.requireNonNull(authorization, "authorization");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.ownership = Objects.requireNonNull(ownership, "ownership");
-        this.atomicApproval = atomicApproval;
+        this.atomicApproval = atomicApproval != null ? atomicApproval
+                : inventory instanceof ConfiguredDomainAdapter
+                    ? ((ConfiguredDomainAdapter) inventory).configuredMemoryApproval() : null;
     }
 
     public int approve(User actor, int requestId, int paymentMonths, boolean rejectOtherPending) {

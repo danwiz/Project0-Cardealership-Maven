@@ -33,6 +33,7 @@ public final class ApplicationPorts {
         void addListing(String make, String model, int year, int price, int stockQuantity);
         void removeListing(int listingId);
         void requestPurchase(String customerName, int listingId);
+        default void requestPurchaseFor(User actor, int listingId) { requestPurchase(actor.getUsername(), listingId); }
         List<PurchaseRequest> purchaseRequests();
         int decideRequest(int requestId, int paymentMonths, boolean accepted);
         void rejectAllPendingRequests();

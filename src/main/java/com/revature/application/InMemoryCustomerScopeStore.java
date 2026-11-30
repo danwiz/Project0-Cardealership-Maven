@@ -18,20 +18,24 @@ import com.revature.cardealer.User;
 import com.revature.cardealer.PaymentTransaction;
 import com.revature.repository.OwnershipRepository;
 import com.revature.repository.PaymentTransactionRepository;
+import com.revature.service.UserAccountRepository;
 
 /** Internal ephemeral adapter: distinct owner stores, shared monotonic ownership ID allocator.
  *  Public command/query services remain responsible for verified actor authorization.
  */
 final class InMemoryCustomerScopeStore {
     private final DealershipApplicationContext context;
+    private final UserAccountRepository accounts;
     private final Map<String, Scope> scopes = new HashMap<>();
     private final AtomicLong nextOwnershipId = new AtomicLong(1);
 
-    InMemoryCustomerScopeStore(DealershipApplicationContext context) {
+    InMemoryCustomerScopeStore(DealershipApplicationContext context, UserAccountRepository accounts) {
         this.context = Objects.requireNonNull(context, "context");
+        this.accounts = Objects.requireNonNull(accounts, "accounts");
     }
 
-    private synchronized Scope scope(String username) {
+    private Scope scope(String username) {
+        synchronized (accounts) {
         Objects.requireNonNull(username, "username");
         if (username.isBlank() || !username.equals(username.trim())) {
             throw new IllegalArgumentException("exact customer username required");
@@ -41,6 +45,7 @@ final class InMemoryCustomerScopeStore {
                 .orElseThrow(() -> new IllegalArgumentException("unknown customer"));
         String accountId = Objects.requireNonNull(account.getAccountId(), "missing permanent account identity");
         return scopes.computeIfAbsent(accountId, id -> new Scope(username, id));
+        }
     }
 
     OwnershipRepository ownership(String username) { return scope(username).ownership; }
@@ -62,13 +67,13 @@ final class InMemoryCustomerScopeStore {
         private final Payments ledger = new Payments();
         private final PaymentTransactionRepository payments = new PaymentTransactionRepository() {
             @Override public List<PaymentTransaction> findAll() {
-                synchronized (Scope.this) {
+                synchronized (accounts) {
                     requireCurrentOwner();
                     return ledger.getTransactions();
                 }
             }
             @Override public Payments ledger() {
-                synchronized (Scope.this) {
+                synchronized (accounts) {
                     requireCurrentOwner();
                     return ledger;
                 }
@@ -76,7 +81,7 @@ final class InMemoryCustomerScopeStore {
         };
         private final OwnershipRepository ownership = new OwnershipRepository() {
             @Override public List<OwnedVehicle> findAll() {
-                synchronized (Scope.this) {
+                synchronized (accounts) {
                     requireCurrentOwner();
                     return Collections.unmodifiableList(new ArrayList<>(vehicles));
                 }
@@ -85,7 +90,7 @@ final class InMemoryCustomerScopeStore {
             @Override public void add(Car car, int price, int months) { add(null, car, price, months); }
 
             @Override public void add(String contract, Car car, int price, int months) {
-                synchronized (Scope.this) {
+                synchronized (accounts) {
                     requireCurrentOwner();
                     if (contract != null && vehicles.stream().anyMatch(v -> v.getContractId().filter(contract::equals).isPresent())) {
                         throw new IllegalArgumentException("duplicate acquisition contract");
@@ -112,7 +117,7 @@ final class InMemoryCustomerScopeStore {
             this.accountId = accountId;
             InMemoryPaymentProcessor delegate = new InMemoryPaymentProcessor(ownership, payments);
             processor = (customer, id, amount) -> {
-                synchronized (Scope.this) {
+                synchronized (accounts) {
                     requireCurrentOwner();
                     if (!this.username.equals(customer)) throw new SecurityException("customer scope mismatch");
                     return delegate.record(customer, id, amount);

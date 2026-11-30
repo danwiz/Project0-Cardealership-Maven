@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
  * Compatibility facade for inventory listings and purchase requests.
@@ -38,11 +39,15 @@ public class Offer {
     }
 
     public synchronized void setpOffer(String customerName, int listingNumber) {
+        setpOffer(customerName, listingNumber, null);
+    }
+
+    public synchronized void setpOffer(String customerName, int listingNumber, String customerAccountId) {
         InventoryListing listing = requireListing(listingNumber);
         if (!listing.isAvailable()) {
             throw new IllegalStateException("listing is not available");
         }
-        PurchaseRequest request = new PurchaseRequest(purchaseRequests.size(), listingNumber, customerName);
+        PurchaseRequest request = new PurchaseRequest(purchaseRequests.size(), listingNumber, customerName, customerAccountId);
         purchaseRequests.add(request);
         oPending = true;
         System.out.println("[" + request.getId() + "] " + listing.describe()
@@ -142,6 +147,20 @@ public class Offer {
     }
 
     public void setAccept() { oAccept = true; }
+
+    /** Configured in-memory approval: validate the inventory transition before ownership creation.
+     * Caller holds the account monitor; the offer monitor prevents another inventory decision.
+     */
+    public synchronized int approveWithOwnership(int requestNumber, int months,
+            BiConsumer<Car, Integer> createOwnership) {
+        PurchaseRequest request = requireRequest(requestNumber);
+        InventoryListing listing = requireListing(request.getListingId());
+        if (!listing.isAvailable()) throw new IllegalStateException("listing is not available");
+        request.snapshot().accept(listing.getPrice(), months);
+        Objects.requireNonNull(createOwnership, "createOwnership")
+                .accept(snapshotCar(listing.getCar()), listing.getPrice());
+        return setAccept(requestNumber, months, true);
+    }
 
     public synchronized int setAccept(int requestNumber, int months, boolean accept) {
         PurchaseRequest request = requireRequest(requestNumber);
