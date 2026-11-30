@@ -27,6 +27,7 @@ public class InMemoryUserAccountRepository implements UserAccountRepository, Aut
             throw new IllegalArgumentException("username is already registered");
         }
         // Never retain a caller-provided generation, including when restoring snapshots.
+        snapshot.setAccountId(UUID.randomUUID().toString());
         snapshot.setSessionRevision(UUID.randomUUID().toString());
         usersByUsername.put(snapshot.getUsername(), snapshot);
         return copy(snapshot);
@@ -147,6 +148,7 @@ public class InMemoryUserAccountRepository implements UserAccountRepository, Aut
         result.setPassword(source.getPassword());
         result.setRole(source.getRole());
         result.setSessionRevision(source.getSessionRevision());
+        result.setAccountId(source.getAccountId());
         return result;
     }
 }

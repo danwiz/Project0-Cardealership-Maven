@@ -26,6 +26,6 @@ public final class RequestPurchaseCommand {
         if (listingId < 0 || listingId >= inventory.listingCount()) {
             throw new IllegalArgumentException("unknown listing number: " + listingId);
         }
-        inventory.requestPurchase(actor.getUsername(), listingId);
+        inventory.requestPurchaseFor(actor, listingId);
     }
 }

@@ -7,6 +7,7 @@ import com.revature.cardealer.Car;
 import com.revature.cardealer.PurchaseRequest;
 import com.revature.cardealer.User;
 import com.revature.repository.InventoryRepository;
+import com.revature.repository.OfferInventoryRepository;
 import com.revature.repository.OwnershipRepository;
 import com.revature.service.Permission;
 import com.revature.service.RoleAuthorizationService;
@@ -30,6 +31,19 @@ public final class ConfiguredDomainAdapter implements ApplicationPorts.Authoriza
     @Override public void addListing(String make, String model, int year, int price, int stockQuantity) { inventory.addListing(make, model, year, price, stockQuantity); }
     @Override public void removeListing(int listingId) { inventory.removeListing(listingId); }
     @Override public void requestPurchase(String customerName, int listingId) { inventory.requestPurchase(customerName, listingId); }
+    @Override public void requestPurchaseFor(User actor, int listingId) {
+        authorization.requireAuthorized(actor, Permission.REQUEST_PURCHASE);
+        if (inventory instanceof OfferInventoryRepository) {
+            ((OfferInventoryRepository) inventory).requestPurchase(actor, listingId);
+        } else {
+            inventory.requestPurchase(actor.getUsername(), listingId);
+        }
+    }
+
+    ApplicationPorts.PurchaseApproval configuredMemoryApproval() {
+        return application.getConfiguration().getMode() == InfrastructureConfiguration.Mode.IN_MEMORY
+                ? application.getPurchaseApproval() : null;
+    }
     @Override public List<PurchaseRequest> purchaseRequests() { return inventory.purchaseRequests(); }
     @Override public int decideRequest(int requestId, int paymentMonths, boolean accepted) { return inventory.decideRequest(requestId, paymentMonths, accepted); }
     @Override public void rejectAllPendingRequests() { inventory.rejectAllPendingRequests(); }

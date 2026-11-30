@@ -69,6 +69,7 @@ public class RoleAuthorizationService {
                 .orElseThrow(() -> new SecurityException("authenticated account no longer exists"));
         if (persisted.getSessionRevision() == null
                 || !Objects.equals(persisted.getSessionRevision(), account.getSessionRevision())
+                || !Objects.equals(persisted.getAccountId(), account.getAccountId())
                 || persisted.getRole() == null || persisted.getRole() != account.getRole()
                 || !Objects.equals(persisted.getPassword(), account.getPassword())
                 || !new Pbkdf2PasswordHasher().matches(credentials.getPassword(), persisted.getPassword())) {
@@ -76,7 +77,7 @@ public class RoleAuthorizationService {
         }
         sessions.put(account, new VerifiedSession(
                 persisted.getUsername(), persisted.getRole(), persisted.getPassword(),
-                persisted.getSessionRevision()));
+                persisted.getSessionRevision(), persisted.getAccountId()));
     }
 
     /** True only when this policy checks an authenticated session against persisted accounts. */
@@ -120,18 +121,21 @@ public class RoleAuthorizationService {
         private final AccountRole role;
         private final String passwordHash;
         private final String sessionRevision;
+        private final String accountId;
 
         private VerifiedSession(String username, AccountRole role, String passwordHash,
-                String sessionRevision) {
+                String sessionRevision, String accountId) {
             this.username = username;
             this.role = role;
             this.passwordHash = passwordHash;
             this.sessionRevision = sessionRevision;
+            this.accountId = accountId;
         }
 
         private boolean matches(User account) {
             return account != null
                     && Objects.equals(username, account.getUsername())
+                    && Objects.equals(accountId, account.getAccountId())
                     && role == account.getRole()
                     && Objects.equals(passwordHash, account.getPassword())
                     && sessionRevision != null

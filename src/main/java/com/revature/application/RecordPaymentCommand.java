@@ -20,14 +20,28 @@ public final class RecordPaymentCommand {
 
     public PaymentTransaction execute(User actor, String customerName,
             long ownershipId, int amount) {
+        return application.withIdentityBoundary(() -> recordAuthorized(actor, customerName, ownershipId, amount, null));
+    }
+
+    /** Opt-in request identity. Existing unkeyed callers are not replay protected. */
+    public PaymentTransaction executeIdempotent(User actor, String customerName,
+            long ownershipId, int amount, String requestId) {
+        if (requestId == null || !requestId.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")) {
+            throw new IllegalArgumentException("invalid payment request identity");
+        }
+        return application.withIdentityBoundary(() -> recordAuthorized(actor, customerName, ownershipId, amount, requestId));
+    }
+
+    private PaymentTransaction recordAuthorized(User actor, String customerName, long ownershipId, int amount, String requestId) {
         authorization.requireAuthorized(actor, Permission.RECORD_PAYMENTS);
         String customer = requireText(customerName, "customerName");
         if (actor.getRole() == AccountRole.CUSTOMER
                 && !actor.getUsername().equals(customer)) {
             throw new SecurityException("customers may only record their own payments");
         }
-        return application.paymentProcessorFor(customer)
-                .record(customer, ownershipId, amount);
+        PaymentProcessor processor = application.paymentProcessorFor(customer);
+        return requestId == null ? processor.record(customer, ownershipId, amount)
+                : processor.recordIdempotent(customer, ownershipId, amount, requestId);
     }
 
     private static String requireText(String value, String field) {

@@ -5,9 +5,7 @@ import java.util.Objects;
 import com.revature.DAOService.DAOService;
 import com.revature.cardealer.DealershipApplicationContext;
 import com.revature.cardealer.SnapshotRehydrator;
-import com.revature.repository.CustomerOwnershipRepository;
 import com.revature.repository.InventoryRepository;
-import com.revature.repository.LedgerPaymentTransactionRepository;
 import com.revature.repository.OfferInventoryRepository;
 import com.revature.repository.jdbc.JdbcDatabase;
 import com.revature.repository.jdbc.JdbcInventoryRepository;
@@ -39,12 +37,13 @@ public final class DealershipCompositionRoot {
     private static ConfiguredDealershipApplication createInMemory(InfrastructureConfiguration configuration) {
         UserAccountRepository accounts = new InMemoryUserAccountRepository();
         DealershipApplicationContext context = newContext(accounts, accounts);
-        InventoryRepository inventory = new OfferInventoryRepository(context.getInventory());
-        CustomerOwnershipRepository ownership = new CustomerOwnershipRepository(context.getCustomerLoginService());
-        LedgerPaymentTransactionRepository payments = new LedgerPaymentTransactionRepository(context.getPayments());
+        InventoryRepository inventory = new OfferInventoryRepository(context.getInventory(), accounts);
+        context.disableLegacySnapshots();
+        InMemoryCustomerScopeStore scoped = new InMemoryCustomerScopeStore(context, accounts);
         return new ConfiguredDealershipApplication(configuration, context, accounts, inventory,
-                customer -> ownership, customer -> payments,
-                customer -> new InMemoryPaymentProcessor(ownership, payments), null);
+                scoped::ownership, scoped::payments, scoped::processor,
+                new InMemoryPurchaseApprovalService(accounts, context.getAuthorizationService(),
+                        context.getInventory(), scoped));
     }
 
     private static ConfiguredDealershipApplication createJdbc(InfrastructureConfiguration configuration) {
