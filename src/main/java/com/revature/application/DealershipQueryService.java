@@ -69,6 +69,11 @@ public final class DealershipQueryService {
     }
 
     public List<OwnershipView> ownership(User actor) {
+        return application == null ? ownershipAuthorized(actor)
+                : application.withIdentityBoundary(() -> ownershipAuthorized(actor));
+    }
+
+    private List<OwnershipView> ownershipAuthorized(User actor) {
         authorization.requireAuthorized(actor, Permission.VIEW_OWNED_VEHICLES);
         List<OwnershipView> result = new ArrayList<>();
         for (OwnedVehicle owned : ownershipRepository(actor.getUsername()).findAll()) {
@@ -90,6 +95,11 @@ public final class DealershipQueryService {
     }
 
     public PaymentReportView payments(User actor, String customerName) {
+        return application == null ? paymentsAuthorized(actor, customerName)
+                : application.withIdentityBoundary(() -> paymentsAuthorized(actor, customerName));
+    }
+
+    private PaymentReportView paymentsAuthorized(User actor, String customerName) {
         Permission required = actor != null && actor.getRole() == AccountRole.CUSTOMER
                 ? Permission.VIEW_OWN_PAYMENTS : Permission.VIEW_CUSTOMER_PAYMENTS;
         authorization.requireAuthorized(actor, required);

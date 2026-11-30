@@ -28,6 +28,10 @@ public final class AcquisitionLifecycleQueryService {
     }
 
     public AcquisitionLifecycleView find(User actor, String contractId) {
+        return application.withIdentityBoundary(() -> findAuthorized(actor, contractId));
+    }
+
+    private AcquisitionLifecycleView findAuthorized(User actor, String contractId) {
         String contract = requireContractId(contractId);
         // Reject unauthenticated callers before probing whether a contract exists.
         if (actor == null || (!authorization.isAuthorized(actor, Permission.VIEW_OWN_PAYMENTS)

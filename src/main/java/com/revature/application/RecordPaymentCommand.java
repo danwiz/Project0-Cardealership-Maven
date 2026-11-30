@@ -20,6 +20,10 @@ public final class RecordPaymentCommand {
 
     public PaymentTransaction execute(User actor, String customerName,
             long ownershipId, int amount) {
+        return application.withIdentityBoundary(() -> recordAuthorized(actor, customerName, ownershipId, amount));
+    }
+
+    private PaymentTransaction recordAuthorized(User actor, String customerName, long ownershipId, int amount) {
         authorization.requireAuthorized(actor, Permission.RECORD_PAYMENTS);
         String customer = requireText(customerName, "customerName");
         if (actor.getRole() == AccountRole.CUSTOMER

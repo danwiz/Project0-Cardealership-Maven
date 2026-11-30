@@ -2,6 +2,7 @@ package com.revature.application;
 
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import com.revature.cardealer.DealershipApplicationContext;
 import com.revature.repository.InventoryRepository;
@@ -14,6 +15,7 @@ public final class ConfiguredDealershipApplication {
     private final InfrastructureConfiguration configuration;
     private final DealershipApplicationContext context;
     private final InventoryRepository inventory;
+    private final UserAccountRepository accountMonitor;
     private final Function<String, OwnershipRepository> ownershipRepositories;
     private final Function<String, PaymentTransactionRepository> paymentRepositories;
     private final Function<String, PaymentProcessor> paymentProcessors;
@@ -28,7 +30,7 @@ public final class ConfiguredDealershipApplication {
             ApplicationPorts.PurchaseApproval purchaseApproval) {
         this.configuration = Objects.requireNonNull(configuration, "configuration");
         this.context = Objects.requireNonNull(context, "context");
-        Objects.requireNonNull(accounts, "accounts");
+        this.accountMonitor = Objects.requireNonNull(accounts, "accounts");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.ownershipRepositories = Objects.requireNonNull(ownershipRepositories, "ownershipRepositories");
         this.paymentRepositories = Objects.requireNonNull(paymentRepositories, "paymentRepositories");
@@ -38,6 +40,16 @@ public final class ConfiguredDealershipApplication {
                 && purchaseApproval == null) {
             throw new IllegalStateException("JDBC purchase approval must be atomic");
         }
+    }
+
+    /** In-memory authorization and state access share the authoritative account monitor.
+     * JDBC retains its existing database transaction boundary.
+     */
+    <T> T withIdentityBoundary(Supplier<T> operation) {
+        if (configuration.getMode() == InfrastructureConfiguration.Mode.IN_MEMORY) {
+            synchronized (accountMonitor) { return operation.get(); }
+        }
+        return operation.get();
     }
 
     public InfrastructureConfiguration getConfiguration() { return configuration; }

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /** Compatibility facade over an explicit payment ledger. */
 public class Payments {
@@ -17,7 +18,31 @@ public class Payments {
     private int tPaid;
     private String pPayment;
     private long nextTransactionSequence = 1;
+    private boolean uniqueTransactionIds;
     private final List<PaymentTransaction> transactions = new ArrayList<>();
+
+    /** Scoped ephemeral ledger uses UUIDs; legacy numbering remains unchanged. */
+    public static Payments withUniqueTransactionIds() {
+        Payments ledger = new Payments();
+        ledger.uniqueTransactionIds = true;
+        return ledger;
+    }
+
+    /** Detached copy, including totals before the first payment. Entries are immutable. */
+    public Payments snapshot() {
+        Payments copy = new Payments();
+        copy.aOwed = aOwed;
+        copy.aPaid = aPaid;
+        copy.aDue = aDue;
+        copy.pBalance = pBalance;
+        copy.pLength = pLength;
+        copy.tPaid = tPaid;
+        copy.pPayment = pPayment;
+        copy.nextTransactionSequence = nextTransactionSequence;
+        copy.uniqueTransactionIds = uniqueTransactionIds;
+        copy.transactions.addAll(transactions);
+        return copy;
+    }
 
     public static Payments restore(List<PaymentTransaction> restoredTransactions) {
         Payments payments = new Payments();
@@ -86,7 +111,9 @@ public class Payments {
         aPaid = pamt;
         tPaid += pamt;
         pBalance = aOwed - tPaid;
-        transactions.add(new PaymentTransaction(String.format("PAY-%06d", nextTransactionSequence++), cname,
+        String transactionId = uniqueTransactionIds ? "PAY-" + UUID.randomUUID().toString()
+                : String.format("PAY-%06d", nextTransactionSequence++);
+        transactions.add(new PaymentTransaction(transactionId, cname,
                 ownershipId, contractId, pamt, tPaid, pBalance, Instant.now()));
         updateSummary();
     }

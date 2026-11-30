@@ -276,6 +276,38 @@ class CustomerScopeAcceptanceTest {
     }
 
     @Test
+    void inputCarMutationCannotChangeStoredOwnership() {
+        Car input = new Car("Original", "Fixture", 2020);
+        app.ownershipFor(bob.getUsername()).add(input, 900, 9);
+        input.setCarMake("Changed");
+        assertEquals("Original", queries.ownership(bob).get(0).getMake());
+    }
+
+    @Test
+    void deniedPaymentLeavesBothLedgerAndPlanUnchanged() {
+        var command = new RecordPaymentCommand(app);
+        command.execute(alice, alice.getUsername(), ownershipId, 100);
+        assertThrows(IllegalArgumentException.class,
+                () -> command.execute(alice, alice.getUsername(), ownershipId, 1101));
+        assertEquals(100, queries.ownership(alice).get(0).getAmountPaid());
+        assertEquals(100, queries.payments(alice).getTotalPaid());
+        assertEquals(1100, queries.payments(alice).getBalance());
+        assertEquals(1, queries.payments(alice).getTransactions().size());
+    }
+
+    @Test
+    void scopedPaymentIdsRemainDistinctAcrossIndependentRuntimes() {
+        var first = new RecordPaymentCommand(app).execute(alice, alice.getUsername(), ownershipId, 100);
+        var secondApp = DealershipCompositionRoot.create(InfrastructureConfiguration.inMemory());
+        secondApp.getContext().getCustomerLoginService().registerUser("fixture-alice", "SyntheticPassword1!");
+        User secondActor = AuthenticatedAccounts.login(secondApp, AccountRole.CUSTOMER, "fixture-alice", "SyntheticPassword1!");
+        secondApp.ownershipFor(secondActor.getUsername()).add(new Car("Fixture", "A", 2020), 1200, 12);
+        long id = secondApp.ownershipFor(secondActor.getUsername()).findAll().get(0).getOwnershipId();
+        var second = new RecordPaymentCommand(secondApp).execute(secondActor, secondActor.getUsername(), id, 100);
+        assertNotEquals(first.getTransactionId(), second.getTransactionId());
+    }
+
+    @Test
     void otherCustomerCannotMutateOwnershipPayment() {
         RuntimeException denied = assertThrows(RuntimeException.class,
                 () -> new RecordPaymentCommand(app).execute(bob, bob.getUsername(), ownershipId, 100),

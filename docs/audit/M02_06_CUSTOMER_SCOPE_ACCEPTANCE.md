@@ -18,3 +18,6 @@ Configured in-memory requests carry repository-issued account IDs. Approval chec
 
 ## M02.07.3 red-first payment integrity
 Previous head 78674c52 passed 466 methods / 127 classes on both JDKs with PG16. Four synthetic tests specify distinct transaction IDs across customer ledgers, detached ownership and ledger read models, and a bounded two-thread competing-payment invariant. Test-only increment; expected 470 methods / 127 classes. Preserve red evidence; do not merge.
+
+## M02.07.3 bounded payment correction
+Scoped ephemeral ledgers use PAY-UUID (40 characters) without changing legacy or JDBC numbering. Detached ownership/Car/PaymentPlan/ledger read models and input-car copy prevent authoritative mutation via read references. Payment plan and ledger transitions stage before publishing under the account monitor; configured command/query/contract authorization and access share that monitor. Added three tests for input detachment, denied-payment consistency and independent runtime transaction ID uniqueness. Expected targeted 23 / full 473 methods, 127 classes. UUID uniqueness is probabilistic; no durable uniqueness constraint, cross-backend identifier migration, payment idempotency or crash recovery is implied. Raw trusted adapters and legacy runtime remain separate concerns. Keep draft NO-GO.

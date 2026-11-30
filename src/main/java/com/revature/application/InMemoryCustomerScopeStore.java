@@ -52,6 +52,18 @@ final class InMemoryCustomerScopeStore {
     PaymentTransactionRepository payments(String username) { return scope(username).payments; }
     PaymentProcessor processor(String username) { return scope(username).processor; }
 
+    private static Car copyCar(Car car) {
+        return new Car(car.getCarMake(), car.getCarModel(), car.getCarYear());
+    }
+
+    private static OwnedVehicle copyVehicle(OwnedVehicle vehicle) {
+        PaymentPlan original = vehicle.getPaymentPlan();
+        PaymentPlan plan = new PaymentPlan(original.getPurchasePrice(), original.getTermMonths());
+        if (original.getAmountPaid() > 0) plan.recordPayment(original.getAmountPaid());
+        return new OwnedVehicle(vehicle.getOwnershipId(), vehicle.getContractId().orElse(null),
+                copyCar(vehicle.getVehicle()), plan);
+    }
+
     private final class Scope {
         private final String username;
         private final String accountId;
@@ -64,7 +76,7 @@ final class InMemoryCustomerScopeStore {
             }
         }
         private final List<OwnedVehicle> vehicles = new ArrayList<>();
-        private final Payments ledger = new Payments();
+        private Payments ledger = Payments.withUniqueTransactionIds();
         private final PaymentTransactionRepository payments = new PaymentTransactionRepository() {
             @Override public List<PaymentTransaction> findAll() {
                 synchronized (accounts) {
@@ -75,7 +87,7 @@ final class InMemoryCustomerScopeStore {
             @Override public Payments ledger() {
                 synchronized (accounts) {
                     requireCurrentOwner();
-                    return ledger;
+                    return ledger.snapshot();
                 }
             }
         };
@@ -83,7 +95,9 @@ final class InMemoryCustomerScopeStore {
             @Override public List<OwnedVehicle> findAll() {
                 synchronized (accounts) {
                     requireCurrentOwner();
-                    return Collections.unmodifiableList(new ArrayList<>(vehicles));
+                    List<OwnedVehicle> copies = new ArrayList<>();
+                    for (OwnedVehicle vehicle : vehicles) copies.add(copyVehicle(vehicle));
+                    return Collections.unmodifiableList(copies);
                 }
             }
 
@@ -96,7 +110,7 @@ final class InMemoryCustomerScopeStore {
                         throw new IllegalArgumentException("duplicate acquisition contract");
                     }
                     OwnedVehicle vehicle = new OwnedVehicle(nextOwnershipId.getAndIncrement(), contract,
-                            Objects.requireNonNull(car, "car"), new PaymentPlan(price, months));
+                            copyCar(Objects.requireNonNull(car, "car")), new PaymentPlan(price, months));
                     int total = price;
                     for (OwnedVehicle existing : vehicles) {
                         total = Math.addExact(total, existing.getPaymentPlan().getPurchasePrice());
@@ -115,12 +129,25 @@ final class InMemoryCustomerScopeStore {
         Scope(String username, String accountId) {
             this.username = username;
             this.accountId = accountId;
-            InMemoryPaymentProcessor delegate = new InMemoryPaymentProcessor(ownership, payments);
             processor = (customer, id, amount) -> {
                 synchronized (accounts) {
                     requireCurrentOwner();
                     if (!this.username.equals(customer)) throw new SecurityException("customer scope mismatch");
-                    return delegate.record(customer, id, amount);
+                    int index = -1;
+                    for (int i = 0; i < vehicles.size(); i++) {
+                        if (vehicles.get(i).getOwnershipId() == id) { index = i; break; }
+                    }
+                    if (index < 0) throw new IllegalArgumentException("unknown ownership id");
+                    // Stage both state transitions before publishing either.
+                    OwnedVehicle stagedVehicle = copyVehicle(vehicles.get(index));
+                    stagedVehicle.getPaymentPlan().recordPayment(amount);
+                    Payments stagedLedger = ledger.snapshot();
+                    stagedLedger.makePayment(customer, id, stagedVehicle.getContractId().orElse(null), amount);
+                    List<PaymentTransaction> entries = stagedLedger.getTransactions();
+                    PaymentTransaction result = entries.get(entries.size() - 1);
+                    vehicles.set(index, stagedVehicle);
+                    ledger = stagedLedger;
+                    return result;
                 }
             };
         }
