@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import org.junit.Test;
 
+import com.revature.cardealer.CarDealership;
 import com.revature.cardealer.User;
 
 /** Exact-master P0 containment, not production IAM or independent AppSec review. */
@@ -185,4 +186,21 @@ public class LegacyAuthenticationContainmentTest {
         assertFalse(Pbkdf2CredentialCodec.matches("training-secret-014", "plaintext"));
         assertFalse(Pbkdf2CredentialCodec.matches(null, hash1));
     }
+    @Test
+    public void legacySnapshotAccessRequiresVerifiedAdministrator() {
+        CarDealership app = new CarDealership();
+        try {
+            app.loadData();
+            fail("unauthenticated load must be blocked");
+        } catch (SecurityException expected) {
+            // expected
+        }
+        try {
+            app.saveData();
+            fail("unauthenticated save must be blocked");
+        } catch (SecurityException expected) {
+            // expected
+        }
+    }
+
 }
