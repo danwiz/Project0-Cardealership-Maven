@@ -1,6 +1,5 @@
 package com.revature.service;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -9,7 +8,6 @@ import static org.junit.Assert.fail;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.UUID;
 
 import org.junit.Test;
@@ -49,7 +47,8 @@ public class LegacyAuthenticationContainmentTest {
         first.registerUser(name, "training-secret-003");
         assertTrue(new UserLoginService().authenticateUser(credentials(name, "training-secret-003")));
         assertTrue(new CustomerLoginService().authenticateUser(credentials(name, "training-secret-003")));
-        assertTrue(Arrays.asList(new UserLoginService().getUserNames()).contains(name));
+        assertTrue(new UserLoginService().authenticateUser(credentials(name, "training-secret-003")));
+        // Public account enumeration is now deliberately disabled.
     }
 
     @Test
