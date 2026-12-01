@@ -1,71 +1,54 @@
 package com.revature.service;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+
 import com.revature.cardealer.User;
 
+/**
+ * Interim fail-closed authentication for the legacy local training console.
+ *
+ * Stores hashed credentials without exposing internal account records. The
+ * process-local registry is NOT a durable, distributed or production identity
+ * provider; migration must include verified roles, revocation and persistence.
+ */
 public class UserLoginService {
+    private static final ConcurrentMap<String, String> PASSWORD_HASHES =
+            new ConcurrentHashMap<>();
 
-	private static User[] userDB;
+    public User registerUser(String username, String password) {
+        if (username == null || username.isBlank() || username.length() > 128
+                || !username.equals(username.trim())) {
+            throw new IllegalArgumentException("invalid username");
+        }
+        String encoded = Pbkdf2CredentialCodec.hash(password);
+        if (PASSWORD_HASHES.putIfAbsent(username, encoded) != null) {
+            throw new IllegalArgumentException("username is already registered");
+        }
+        // Never return the stored password hash or caller's raw password.
+        User receipt = new User();
+        receipt.setUsername(username);
+        return receipt;
+    }
 
-	private static int userIndex;
+    /**
+     * An actorless removal request must not remove a protected account.
+     * Real account administration requires a separate verified-role service.
+     */
+    public void removeUser(User user) {
+        throw new SecurityException("authenticated administrator provisioning is required");
+    }
 
-	public User registerUser(String username, String password) {
+    public boolean authenticateUser(User credentials) {
+        if (credentials == null || credentials.getUsername() == null
+                || credentials.getUsername().isBlank() || credentials.getPassword() == null) {
+            return false;
+        }
+        String hash = PASSWORD_HASHES.get(credentials.getUsername());
+        return hash != null && Pbkdf2CredentialCodec.matches(credentials.getPassword(), hash);
+    }
 
-		User newUser = new User();
-		newUser.setPassword(password);
-		newUser.setUsername(username);
-
-		userDB[userIndex] = newUser;
-		userIndex++;
-
-		return newUser;
-
-	}
-
-	private int findUserIndex(User user) {
-		for (int i = 0; i < userIndex; i++) {
-			if (userDB[i] != null) {
-				if (userDB[i].getUsername().equals(user.getUsername())) {
-					return i;
-				}
-			}
-		}
-		return -1; // denotes the user was not found
-	}
-
-	public void removeUser(User user) {
-		int index = findUserIndex(user);
-		if (index > -1) {
-			userDB[index] = userDB[userIndex - 1];
-			userDB[userIndex - 1] = null;
-			userIndex--;
-		}
-	}
-
-	public boolean authenticateUser(User user) {
-
-		int index = findUserIndex(user);
-
-		if (index > -1) {
-			String userPassword = userDB[index].getPassword();
-			System.out.println(userDB[index].getPassword());
-			return (userPassword.equals(user.getPassword()));
-		} else {
-			return false;
-		}
-	}
-	
-  public String[] getUserNames() {
-	  String[] usernames = new String[userDB.length-1];
-		for(int i=0; i <= userDB.length-1; i++)
-			usernames[i]= userDB[i].getUsername();
-		return usernames;
-  }
-
-	public UserLoginService() {
-
-		userDB = new User[10];
-		userIndex = 0;
-
-	}
-
+    public String[] getUserNames() {
+        return PASSWORD_HASHES.keySet().toArray(new String[0]);
+    }
 }

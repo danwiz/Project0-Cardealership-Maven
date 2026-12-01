@@ -53,28 +53,28 @@ public class CarDealership {
 
 		switch (option) {
 		case "1":
-			System.out.println("Welcome: Car Dealership!!\n");
-			System.out.println("[1] Register Customer");
-			System.out.println("[2] Register Employee");
-			System.out.println("Select an option:  ");
-			option = scan.nextLine();
-
-			if (option.equals("1")) {
-				customer = getUserInfo();
-				((CustomerLoginService) uls).registerUser(customer.getUsername(), customer.getPassword());
-				System.out.println(customer.getUsername());
-			} else if (option.equals("2")) {
-				employee = getUserInfo();
-				((EmployeeLoginService) uls).registerUser(employee.getUsername(), employee.getPassword());
+			System.out.println("Register customer (staff registration disabled)");
+			customer = getUserInfo();
+			try {
+				new CustomerLoginService().registerUser(customer.getUsername(), customer.getPassword());
+				System.out.println("Customer registration complete");
+			} finally {
+				customer.setPassword(null);
 			}
-
 			break;
 		case "2":
 			uls = new CustomerLoginService();
-			if (((CustomerLoginService) uls).authenticateUser(getUserInfo()))
-				// if (uls.authenticateUser(getUserInfo())){
-
-				System.out.println("Welcome To The Dealership: \n");
+			User loginCredentials = getUserInfo();
+			boolean accepted = uls.authenticateUser(loginCredentials);
+			if (!accepted) {
+				loginCredentials.setPassword(null);
+				System.out.println("Authentication failed");
+				break;
+			}
+			customer = new User();
+			customer.setUsername(loginCredentials.getUsername());
+			loginCredentials.setPassword(null);
+			System.out.println("Welcome To The Dealership: \n");
 			System.out.println("[1] View Car Lot");
 			System.out.println("[2] View Cars Owned");
 			System.out.println("[3] View Payments");
@@ -119,93 +119,13 @@ public class CarDealership {
 			}
 			break;
 		case "3":
-			uls = new EmployeeLoginService();
-			if (((EmployeeLoginService) uls).authenticateUser(getUserInfo())) {
-
-				System.out.println("Employee View: \n");
-				System.out.println("[1] View Car Lot");
-				System.out.println("[2] View Pending Requests");
-				System.out.println("[3] View Customer Payments");
-				System.out.println("\n Select an option: ");
-				option = scan.nextLine();
-
-				if (option.equals("1")) {
-					System.out.println("Welcome to The Car Dealership");
-					Carlot.getOfferAll();
-					System.out.println("\n[1] Add Car to Lot: ");
-					System.out.println("\n[2] Revome Car Form Lot: ");
-					System.out.println("\n Select an option: ");
-					option = scan.nextLine();
-					if (option.equals("1")) {
-						System.out.println("\n Enter -->  Make:   Model:  Year:  Price:  Stock Qty:  <---");
-						option = scan.nextLine();
-						String[] input = option.split("");
-						Carlot.registerOffer(input[0], input[1], Integer.parseInt(input[2]), Integer.parseInt(input[3]),"Yes", Integer.parseInt(input[4]));
-					} else 
-						if (option.equals("2")) {
-						System.out.println("\n Enter CarLot Number  --> [ ] <--: ");
-						String input = scan.nextLine();
-						Carlot.removeOffer(Integer.parseInt(input));
-						
-					}		
-					else	
-					if (option.equals("2")) {
-							
-							
-							System.out.println("\n View Payments:");
-							
-							System.out.println("Pending Purchase Requests: \n");
-							Carlot.getpOffers();
-
-							System.out.println("\nSelect an Offer to Approve: ");
-							int anum = Integer.parseInt(scan.nextLine());
-
-							System.out.println("\nEnter Number of Months Customer has to pay: ");
-							int mths = Integer.parseInt(scan.nextLine());
-							if (mths > 0 && anum > 0) {
-								int cprice = Carlot.setAccept(anum, mths, true);
-								((CustomerLoginService) uls).setCarsOwned(Carlot.getCarDB(anum), cprice, mths);
-								
-							} else
-								System.out.println("\nMessage: Can Not Accept The Payment terms ");
-							System.out.println("\nMessage: Do you Want to REJECT ALL other Offers Pending? [Yes] or [No] :-   ");
-							String input = scan.nextLine();
-							if(input=="yes"|| input =="y" || input=="Y" || input =="Yes")
-								Carlot.rejectAllOffers();
-
-						}
-
-					if (option.equals("3")) {
-						System.out.println("[3] View Customer Payments");
-						
-					}
-
-				} else {
-					System.out.println("failure");
-				}
-			}
+			System.out.println("Employee access disabled until verified staff provisioning is implemented");
 			break;
 		case "4":
 			System.out.println("goodbye");
 			break;
 		case "5":
-			uls = new AdminLoginService();
-			System.out.println("You are now an Admin");
-			System.out.println("\n [1] Serilaize and Save Data");
-			System.out.println("\n [2] DeSerilize and Load Data");
-			
-			System.out.println("\n Enter Choice: ");
-			String input = scan.nextLine();
-			if (input=="1") {
-				((AdminLoginService) uls).deleteAllUsers();
-			}
-			else
-				if(input=="2")
-				{
-					// uls.removeUser(getUserInfo());
-					// System.out.println("successfully removed user");
-				}
-
+			System.out.println("Administrator access disabled until trusted bootstrap is implemented");
 			break;
 		default:
 			System.out.println("did not understand input");
@@ -227,42 +147,11 @@ public class CarDealership {
 
 	
 	public void loadData() {
-		
-		//get data
-		//remember to normalize object be saving the file. 
-		cDao.readData("CarDealer"+".dat").getCustomerLoginService();
-		
-		
-		//remember to normalize for eash Array
-		
-		
-		  try { 
-			  	FileInputStream fileIn = new FileInputStream("CarDealer"+".dat");
-		  		ObjectInputStream in = new ObjectInputStream(fileIn); //customer= (User)
-		  		in.readObject(); //customer= (User) in.readObject(); in.close();
-		  		fileIn.close(); 
-		  }catch(IOException i) 
-		  { 
-			  i.printStackTrace(); 
-			  return;
-		  }catch(ClassNotFoundException c) 
-		  	{ 
-			  System.out.println("Employee not found");
-			  c.printStackTrace(); 
-			  return; 
-			 }
-		 
-		
-		
-	
+		throw new SecurityException("legacy snapshot operations require verified administrator and input validation");
 	}
 	
 	public void saveData() {
-		 		
-		Data myData = new Data( cls, els, customer, employee, Carlot, PaymentsDB);
-	
-		cDao.createData(myData);
-		
+		throw new SecurityException("legacy snapshot operations require verified administrator and input validation");
 	}
 	
 	

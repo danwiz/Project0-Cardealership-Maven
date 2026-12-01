@@ -8,11 +8,15 @@ import com.revature.cardealer.User;
 public class EmployeeLoginService extends UserLoginService{
 
 
-	@Override //annotation, guarentees you are actually overriding a method
+	@Override
 	public boolean authenticateUser(User user) {
-		
-		
-		return true;
+		// Staff identity is not provisionable by this legacy training console.
+		return false;
+	}
+
+	@Override
+	public User registerUser(String username, String password) {
+		throw new SecurityException("employee provisioning requires a verified administrator");
 	}
 		
 		
