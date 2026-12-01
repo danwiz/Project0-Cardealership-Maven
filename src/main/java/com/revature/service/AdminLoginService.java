@@ -12,13 +12,19 @@ public class AdminLoginService extends UserLoginService{
 
 	DataDAO cDao = new DAOService();
 	
-	@Override //annotation, guarentees you are actually overriding a method
+	@Override
 	public boolean authenticateUser(User user) {
-		return true;
+		// No trusted administrator bootstrap exists on this default branch.
+		return false;
+	}
+
+	@Override
+	public User registerUser(String username, String password) {
+		throw new SecurityException("administrator provisioning requires a trusted operator bootstrap");
 	}
 	
 	public void deleteAllUsers() {
-		System.out.println("You better be sure you want to do this!!!!!!!");
+		throw new SecurityException("administrator operation requires verified principal");
 	}
 	
 	
