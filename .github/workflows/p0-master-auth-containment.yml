@@ -1,0 +1,85 @@
+name: P0 Master Auth Containment (DRAFT REVIEW ONLY NO-GO)
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p0-master-auth-${{ github.event.pull_request.number || github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  auth-containment:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      BASE_SHA: a8dce295b9ab45ca6e896035bb81788bd4aff217
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact master parent and nine allowed additive/changed paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          python3 - <<'PY'
+          import subprocess
+          expected = {
+              ".github/workflows/p0-master-auth-containment.yml",
+              "docs/security/P0_MASTER_AUTH_CONTAINMENT_2026-12-01.md",
+              "src/main/java/com/revature/service/Pbkdf2CredentialCodec.java",
+              "src/main/java/com/revature/service/UserLoginService.java",
+              "src/main/java/com/revature/service/CustomerLoginService.java",
+              "src/main/java/com/revature/service/EmployeeLoginService.java",
+              "src/main/java/com/revature/service/AdminLoginService.java",
+              "src/main/java/com/revature/cardealer/CarDealership.java",
+              "src/test/java/com/revature/service/LegacyAuthenticationContainmentTest.java",
+          }
+          changed = set(filter(None, subprocess.check_output(
+              ["git","diff","--name-only","a8dce295b9ab45ca6e896035bb81788bd4aff217","HEAD"],
+              text=True).splitlines()))
+          if changed != expected:
+              raise SystemExit("P0 scope HOLD; unexpected changed files: " + repr(changed ^ expected))
+          print("P0 AUTH SCOPE PASS: exact master ancestor, nine allowed paths; NO-GO")
+          PY
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Run complete existing Maven build and JUnit4 regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn --batch-mode --no-transfer-progress clean verify
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          p=Path("target/surefire-reports/TEST-com.revature.service.LegacyAuthenticationContainmentTest.xml")
+          if not p.is_file():raise SystemExit("P0 HOLD: new JUnit4 suite did not execute")
+          root=ElementTree.parse(p).getroot()
+          counts={key:int(root.attrib.get(key,"0")) for key in ("tests","failures","errors","skipped")}
+          if counts["tests"]<12 or any(counts[key] for key in ("failures","errors","skipped")):
+              raise SystemExit("P0 HOLD: authentication negative-test acceptance failed: " + str(counts))
+          print("P0 containment tests EXECUTED PASS: " + str(counts) + "; production NO-GO")
+          PY
+      - name: Preserve source SHA and raw JUnit test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: p0-auth-containment-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            target/surefire-reports/
+            docs/security/P0_MASTER_AUTH_CONTAINMENT_2026-12-01.md
+          if-no-files-found: warn
+          retention-days: 14
