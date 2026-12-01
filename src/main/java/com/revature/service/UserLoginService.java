@@ -48,7 +48,44 @@ public class UserLoginService {
         return hash != null && Pbkdf2CredentialCodec.matches(credentials.getPassword(), hash);
     }
 
+    /**
+     * Legacy local-only credential rotation: valid current credentials and an
+     * atomic compare-and-swap against the exact stored password hash are
+     * mandatory. This prevents lost updates and stale-password retry success.
+     *
+     * This DOES NOT issue/revoke authenticated sessions, persist account data,
+     * or change roles. Those require the approved durable identity provider.
+     */
+    public boolean changePassword(User currentCredentials, String replacementPassword) {
+        if (currentCredentials == null || currentCredentials.getUsername() == null
+                || currentCredentials.getUsername().isBlank()
+                || currentCredentials.getPassword() == null) {
+            return false;
+        }
+        // Invalid replacement must never change the existing stored credential.
+        if (replacementPassword == null || replacementPassword.isBlank()
+                || replacementPassword.length() > 1024) {
+            throw new IllegalArgumentException("replacement password must be nonblank and within bounds");
+        }
+
+        String username = currentCredentials.getUsername();
+        String expectedHash = PASSWORD_HASHES.get(username);
+        if (expectedHash == null
+                || !Pbkdf2CredentialCodec.matches(currentCredentials.getPassword(), expectedHash)
+                || Pbkdf2CredentialCodec.matches(replacementPassword, expectedHash)) {
+            return false;
+        }
+        String rotatedHash = Pbkdf2CredentialCodec.hash(replacementPassword);
+        return PASSWORD_HASHES.replace(username, expectedHash, rotatedHash);
+    }
+
+    /**
+     * Enumeration of usernames has no authenticated administrative caller in
+     * the legacy API. The list endpoint must fail closed until real RBAC is
+     * integrated. The method is intentionally retained for binary compatibility.
+     */
+    @Deprecated
     public String[] getUserNames() {
-        return PASSWORD_HASHES.keySet().toArray(new String[0]);
+        throw new SecurityException("listing accounts requires a verified administrator");
     }
 }
