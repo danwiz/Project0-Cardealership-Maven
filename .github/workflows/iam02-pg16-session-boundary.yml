@@ -1,0 +1,151 @@
+name: IAM02 PG16 Session Boundary Tests (DRAFT NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/m02-06-owner-scope-regression
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iam02-pg16-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  pg16-revocation:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '17']
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dealership_ci_owner
+          POSTGRES_PASSWORD: ci-only-postgres-fixture
+          POSTGRES_DB: dealership_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dealership_ci_owner -d dealership_ci"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      PARENT_SHA: 99e1e68ae597bdc11dc957b150e697b335642921
+      DEALERSHIP_PG_TEST_URL: jdbc:postgresql://localhost:5432/dealership_ci
+      DEALERSHIP_PG_TEST_USER: dealership_ci_owner
+      DEALERSHIP_PG_TEST_PASSWORD: ci-only-postgres-fixture
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact-head custody, additive three-file diff and frozen PG16 application source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$PARENT_SHA" HEAD
+          python3 - <<'PY'
+          import subprocess
+          expected={
+            ".github/workflows/iam02-pg16-session-boundary.yml",
+            "docs/audit/iam02/IAM02_PG16_SESSION_BOUNDARY_REPORT.md",
+            "src/test/java/com/revature/repository/jdbc/PostgresqlSessionBoundaryAcceptanceTest.java",
+          }
+          got=set(filter(None,subprocess.check_output(
+            ["git","diff","--name-only","99e1e68ae597bdc11dc957b150e697b335642921","HEAD"],
+            text=True).splitlines()))
+          if got!=expected:
+            raise SystemExit("IAM02 SOURCE HOLD: unexpected changed source files: "+repr(got^expected))
+          for path in (
+            "pom.xml",
+            "src/main/java/com/revature/repository/jdbc/JdbcDatabase.java",
+            "src/main/java/com/revature/repository/jdbc/JdbcUserAccountRepository.java",
+            "src/main/java/com/revature/service/RoleAuthorizationService.java",
+            "src/main/java/com/revature/service/UserLoginService.java",
+            "src/test/java/com/revature/repository/jdbc/PostgresqlDurableIdentityRehearsalTest.java",
+          ):
+            before=subprocess.check_output(["git","rev-parse","99e1e68ae597bdc11dc957b150e697b335642921:"+path]).strip()
+            after=subprocess.check_output(["git","rev-parse","HEAD:"+path]).strip()
+            if before!=after:raise SystemExit("IAM02 HOLD: protected source changed "+path)
+          print("IAM02 SOURCE PASS: 3 additive files, master runtime/JDBC/PG16 frozen; NO-GO")
+          PY
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Run isolated PG16 session revocation and known account-ID gap witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn --batch-mode --no-transfer-progress -Dtest=PostgresqlSessionBoundaryAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from xml.etree import ElementTree
+          path=Path("target/surefire-reports/TEST-com.revature.repository.jdbc.PostgresqlSessionBoundaryAcceptanceTest.xml")
+          if not path.is_file():raise SystemExit("IAM02 HOLD: raw Surefire file missing")
+          root=ElementTree.parse(path).getroot()
+          actual={key:int(root.attrib.get(key,"0")) for key in ("tests","failures","errors","skipped")}
+          if actual!={"tests":6,"failures":0,"errors":0,"skipped":0}:
+            raise SystemExit("IAM02 HOLD: not all six tests ran: "+repr(actual))
+          names=[n.attrib["name"] for n in root.findall("testcase")]
+          required={
+            "credentialRotationRevokesBothPreviouslyVerifiedJdbcRepositorySessions",
+            "demotionRestorationDoesNotRevivePreviouslyVerifiedEmployeeSession",
+            "deleteRecreateSameUsernameCannotReawakenPreviousSession",
+            "forgedUnboundAndMutatedPrincipalCannotAcquirePermission",
+            "wrongCredentialOrStaleRevisionCannotEstablishTrustedJdbcSession",
+            "documentsKnownMissingRuntimeAccountIdAsReleaseBlockingGap",
+          }
+          if len(names)!=6 or set(names)!=required:
+            raise SystemExit("IAM02 HOLD: required test name missing/duplicated: "+repr(names))
+          data={
+            "source_head":__import__("os").environ["EXPECTED_HEAD"],
+            "java":__import__("os").environ["JAVA_VERSION"],
+            "postgres_major":16,
+            "reported_test_methods":actual,
+            "executed_names":sorted(names),
+            "two_jdbc_objects_same_jvm":True,
+            "independent_os_processes_tested":False,
+            "normal_runtime_account_id_enforced":False,
+            "iam03_gap_classification":"KNOWN_OPEN_SECURITY_GAP",
+            "independent_qa_or_appsec_approval":False,
+            "production_release_disposition":"NO-GO"
+          }
+          Path("iam02-pg16-evidence.json").write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")
+          print("IAM02 isolated PG16 tests: 6/6 PASS (including KNOWN MISSING account-ID gap). RELEASE NO-GO")
+          PY
+        env:
+          JAVA_VERSION: ${{ matrix.java }}
+      - name: Capture SHA-bound source and test evidence
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p iam02-pg16-evidence
+          printf '%s\n' "$EXPECTED_HEAD" > iam02-pg16-evidence/EXACT_HEAD_SHA.txt
+          cp iam02-pg16-evidence.json iam02-pg16-evidence/
+          find target/surefire-reports -name 'TEST-*.xml' -print0 | sort -z | xargs -0 sha256sum > iam02-pg16-evidence/SUREFIRE_SHA256SUMS.txt
+          sha256sum src/test/java/com/revature/repository/jdbc/PostgresqlSessionBoundaryAcceptanceTest.java docs/audit/iam02/IAM02_PG16_SESSION_BOUNDARY_REPORT.md > iam02-pg16-evidence/SOURCE_SHA256SUMS.txt
+      - name: Preserve evidence even on failed tests
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: iam02-pg16-jdk${{ matrix.java }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            target/surefire-reports/
+            iam02-pg16-evidence.json
+            iam02-pg16-evidence/
+            docs/audit/iam02/IAM02_PG16_SESSION_BOUNDARY_REPORT.md
+          if-no-files-found: warn
+          retention-days: 14
