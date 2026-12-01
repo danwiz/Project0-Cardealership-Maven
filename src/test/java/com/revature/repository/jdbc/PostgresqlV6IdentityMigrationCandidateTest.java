@@ -296,6 +296,6 @@ class PostgresqlV6IdentityMigrationCandidateTest {
         assertEquals("3", read("SELECT count(*)::text FROM accounts"));
         assertThrows(IllegalStateException.class, candidate::migrate,
                 "normal runtime migration may not silently claim v6 is supported");
-        assertEquals("6", candidate.schemaVersion());
+        assertEquals(6, candidate.schemaVersion());
     }
 }
