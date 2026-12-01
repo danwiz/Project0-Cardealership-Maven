@@ -1,0 +1,184 @@
+name: IAM03 PG16 V6 Candidate and Full Regression (DRAFT NO-GO)
+
+on:
+  pull_request:
+    branches:
+      - audit/iam02-pg16-session-revocation-evidence-20261201
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iam03-v6-review-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  v6-review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: JDK ${{ matrix.java }} PG16 v6 isolated + full regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['11', '17']
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dealership_ci_owner
+          POSTGRES_PASSWORD: ci-only-postgres-fixture
+          POSTGRES_DB: dealership_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dealership_ci_owner -d dealership_ci"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      W34_DISPOSABLE_ONLY: 'true'
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+      PARENT_SHA: aea30c17af02ade0d3cf58ec0fc3b7ed7277e4d5
+      DEALERSHIP_PG_TEST_URL: jdbc:postgresql://localhost:5432/dealership_ci
+      DEALERSHIP_PG_TEST_USER: dealership_ci_owner
+      DEALERSHIP_PG_TEST_PASSWORD: ci-only-postgres-fixture
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Source custody — only five additive v6 candidate files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git merge-base --is-ancestor "$PARENT_SHA" HEAD
+          python3 - <<'PY'
+          import subprocess
+          parent="aea30c17af02ade0d3cf58ec0fc3b7ed7277e4d5"
+          expected={
+            ".github/workflows/iam03-v6-review-candidate.yml",
+            "docs/audit/iam03/PG16_V6_ACCOUNT_ID_MIGRATION_CANDIDATE.sql",
+            "docs/audit/iam03/IAM03_V6_MIGRATION_DECISION_AND_ACCEPTANCE.md",
+            "src/main/java/com/revature/repository/jdbc/JdbcV6IdentityReadOnlyRepository.java",
+            "src/test/java/com/revature/repository/jdbc/PostgresqlV6IdentityMigrationCandidateTest.java",
+          }
+          observed=set(filter(None,subprocess.check_output(
+            ["git","diff","--name-only",parent,"HEAD"],text=True).splitlines()))
+          if observed!=expected:raise SystemExit("IAM03 HOLD: non-candidate source changed "+repr(observed^expected))
+          for path in (
+            "pom.xml",
+            "src/main/java/com/revature/repository/jdbc/JdbcDatabase.java",
+            "src/main/java/com/revature/repository/jdbc/JdbcUserAccountRepository.java",
+            "src/main/java/com/revature/service/RoleAuthorizationService.java",
+            "src/main/java/com/revature/cardealer/User.java",
+            "src/test/java/com/revature/repository/jdbc/PostgresqlDurableIdentityRehearsalTest.java",
+            "src/test/java/com/revature/repository/jdbc/PostgresqlSessionBoundaryAcceptanceTest.java",
+          ):
+            if subprocess.check_output(["git","rev-parse",parent+":"+path]).strip()!=subprocess.check_output(["git","rev-parse","HEAD:"+path]).strip():
+              raise SystemExit("IAM03 HOLD: frozen runtime/test source mutated "+path)
+          print("IAM03 source custody PASS: five additive files; normal v5 runtime frozen; NO-GO")
+          PY
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Configure disposable PostgreSQL16 logical WAL for inherited suites
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" psql -U dealership_ci_owner -d dealership_ci -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET wal_level = 'logical'"
+          docker restart "$PG_CONTAINER"
+          for attempt in {1..30}; do
+            docker exec "$PG_CONTAINER" pg_isready -U dealership_ci_owner -d dealership_ci >/dev/null 2>&1 && break
+            sleep 1
+          done
+          test "$(docker exec "$PG_CONTAINER" psql -U dealership_ci_owner -d dealership_ci -At -c 'SHOW wal_level')" = logical
+      - name: Full existing + nine v6 isolated acceptance tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mvn --batch-mode --no-transfer-progress clean verify
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          root=Path("target/surefire-reports")
+          expected={
+            "PostgresqlV6IdentityMigrationCandidateTest":{
+              "populatedMigrationBindsAllHistoricalAccountOwnershipAndPaymentReferences",
+              "strictV6JdbcReaderMapsNonNullIdentityAndAuthenticatesRealStoredAccount",
+              "missingAndForgedAccountIdsCannotEstablishOrMaintainVerifiedV6Session",
+              "invalidHistoricalPaymentOwnerFailsWithNoSchemaOrFinanceChanges",
+              "missingLegacyPaymentOwnershipFailsEntireMigrationWithoutFabrication",
+              "v6ConstraintsRejectCrossOwnerIdentitySwapsAndProtectReceipt",
+              "accountIdAndUsernameAreImmutableAndReferencedAccountCannotBeDeleted",
+              "deleteRecreateUnreferencedUsernameReceivesFreshIdAndOldVerifiedActorDies",
+              "v6ReaderCannotModifyOrEnumerateAccountsOrRunMigration",
+            },
+            "PostgresqlSessionBoundaryAcceptanceTest":{
+              "credentialRotationRevokesBothPreviouslyVerifiedJdbcRepositorySessions",
+              "demotionRestorationDoesNotRevivePreviouslyVerifiedEmployeeSession",
+              "deleteRecreateSameUsernameCannotReawakenPreviousSession",
+              "forgedUnboundAndMutatedPrincipalCannotAcquirePermission",
+              "wrongCredentialOrStaleRevisionCannotEstablishTrustedJdbcSession",
+              "documentsKnownMissingRuntimeAccountIdAsReleaseBlockingGap",
+            },
+          }
+          summary={}
+          for cls,methods in expected.items():
+            path=root/("TEST-com.revature.repository.jdbc."+cls+".xml")
+            if not path.is_file():raise SystemExit("IAM03 HOLD: missing class XML "+cls)
+            d=ElementTree.parse(path).getroot()
+            counts={key:int(d.attrib.get(key,"0")) for key in ("tests","failures","errors","skipped")}
+            found=[x.attrib["name"] for x in d.findall("testcase")]
+            if counts!={"tests":len(methods),"failures":0,"errors":0,"skipped":0} or len(found)!=len(methods) or set(found)!=methods:
+              raise SystemExit("IAM03 HOLD: wrong no-skip test roster "+cls+": "+repr((counts,found)))
+            summary[cls]={"counts":counts,"methods":sorted(found)}
+          allxml=list(root.glob("TEST-*.xml"))
+          totals={k:sum(int(ElementTree.parse(p).getroot().attrib.get(k,0)) for p in allxml)
+                  for k in ("tests","failures","errors","skipped")}
+          if totals["tests"]<501 or any(totals[k] for k in ("failures","errors","skipped")):
+            raise SystemExit("IAM03 HOLD: full inherited regression totals unacceptable: "+repr(totals))
+          result={
+            "exact_source_head":os.environ["EXPECTED_HEAD"],
+            "java":os.environ["JAVA_VERSION"],
+            "postgresql_major":16,
+            "full_suite_counts":totals,
+            "targeted_test_rosters":summary,
+            "schema_v6_runtime_automatically_enabled":False,
+            "production_data_or_external_finance_touched":False,
+            "independent_qa_or_dba_review":False,
+            "release_disposition":"NO-GO"
+          }
+          Path("iam03-v6-results.json").write_text(json.dumps(result,indent=2,sort_keys=True)+"\n")
+          print("IAM03 v6 candidate: 9/9 PG16 methods + 6/6 inherited IAM02; full suite "+repr(totals)+"; NO-GO")
+          PY
+        env:
+          JAVA_VERSION: ${{ matrix.java }}
+      - name: Bind raw JUnit, SQL and candidate reader to SHA256 evidence
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p iam03-v6-custody
+          printf '%s\n' "$EXPECTED_HEAD" > iam03-v6-custody/EXACT_HEAD_SHA.txt
+          cp iam03-v6-results.json iam03-v6-custody/
+          find target/surefire-reports -name 'TEST-*.xml' -print0 | sort -z | xargs -0 sha256sum > iam03-v6-custody/JUNIT_SHA256SUMS.txt
+          sha256sum docs/audit/iam03/PG16_V6_ACCOUNT_ID_MIGRATION_CANDIDATE.sql src/main/java/com/revature/repository/jdbc/JdbcV6IdentityReadOnlyRepository.java src/test/java/com/revature/repository/jdbc/PostgresqlV6IdentityMigrationCandidateTest.java > iam03-v6-custody/SOURCE_SHA256SUMS.txt
+      - name: Retain evidence and failed-test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: iam03-v6-jdk${{ matrix.java }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            target/surefire-reports/
+            iam03-v6-results.json
+            iam03-v6-custody/
+            docs/audit/iam03/
+          if-no-files-found: warn
+          retention-days: 14
