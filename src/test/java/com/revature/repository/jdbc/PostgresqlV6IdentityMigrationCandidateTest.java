@@ -279,7 +279,7 @@ class PostgresqlV6IdentityMigrationCandidateTest {
         assertFalse(auth.isAuthorized(old, Permission.VIEW_OWNED_VEHICLES));
         assertThrows(SecurityException.class,
                 () -> auth.establishVerifiedSession(old, credentials("spare","SyntheticSparePass123!")));
-        auth.establishVerifiedSession(created, credentials("spare","SyntheticAlicePass123!"));
+        auth.establishVerifiedSession(created, credentials("spare","SyntheticSparePass123!"));
         assertTrue(auth.isAuthorized(created, Permission.VIEW_OWNED_VEHICLES));
     }
 
