@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
@@ -264,14 +265,20 @@ class PostgresqlV6IdentityMigrationCandidateTest {
 
         execute("DELETE FROM accounts WHERE username='spare'");
         assertFalse(auth.isAuthorized(old, Permission.VIEW_OWNED_VEHICLES));
-        execute("INSERT INTO accounts(username, encoded_credential, role) VALUES ("
-                + "'spare', (SELECT encoded_credential FROM accounts WHERE username='alice'), 'CUSTOMER')");
+        // Deliberately restore the IDENTICAL username, role and encoded hash.
+        // Only a fresh immutable account ID/revision can distinguish reincarnation.
+        try (Connection c = candidate.openConnection();
+             PreparedStatement insert = c.prepareStatement(
+                     "INSERT INTO accounts(username, encoded_credential, role) VALUES ('spare', ?, 'CUSTOMER')")) {
+            insert.setString(1, old.getPassword());
+            assertEquals(1, insert.executeUpdate());
+        }
         User created = reader.findByUsername("spare").orElseThrow(AssertionError::new);
         assertNotEquals(oldId, created.getAccountId());
         assertNotEquals(oldRevision, created.getSessionRevision());
         assertFalse(auth.isAuthorized(old, Permission.VIEW_OWNED_VEHICLES));
         assertThrows(SecurityException.class,
-                () -> auth.establishVerifiedSession(old, credentials("spare","SyntheticAlicePass123!")));
+                () -> auth.establishVerifiedSession(old, credentials("spare","SyntheticSparePass123!")));
         auth.establishVerifiedSession(created, credentials("spare","SyntheticAlicePass123!"));
         assertTrue(auth.isAuthorized(created, Permission.VIEW_OWNED_VEHICLES));
     }
