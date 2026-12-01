@@ -147,42 +147,11 @@ public class CarDealership {
 
 	
 	public void loadData() {
-		
-		//get data
-		//remember to normalize object be saving the file. 
-		cDao.readData("CarDealer"+".dat").getCustomerLoginService();
-		
-		
-		//remember to normalize for eash Array
-		
-		
-		  try { 
-			  	FileInputStream fileIn = new FileInputStream("CarDealer"+".dat");
-		  		ObjectInputStream in = new ObjectInputStream(fileIn); //customer= (User)
-		  		in.readObject(); //customer= (User) in.readObject(); in.close();
-		  		fileIn.close(); 
-		  }catch(IOException i) 
-		  { 
-			  i.printStackTrace(); 
-			  return;
-		  }catch(ClassNotFoundException c) 
-		  	{ 
-			  System.out.println("Employee not found");
-			  c.printStackTrace(); 
-			  return; 
-			 }
-		 
-		
-		
-	
+		throw new SecurityException("legacy snapshot operations require verified administrator and input validation");
 	}
 	
 	public void saveData() {
-		 		
-		Data myData = new Data( cls, els, customer, employee, Carlot, PaymentsDB);
-	
-		cDao.createData(myData);
-		
+		throw new SecurityException("legacy snapshot operations require verified administrator and input validation");
 	}
 	
 	
